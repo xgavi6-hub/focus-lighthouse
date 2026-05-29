@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "211483564475",
+    "project_id": "focus-lighthouse",
+    "storage_bucket": "focus-lighthouse.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:211483564475:android:a06f23250befb65c800c9e",
+        "android_client_info": {
+          "package_name": "com.example.focus_lighthouse"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDqEL1Nga0H_nWzy9O1zJcoR_eMsccVZdU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,54 @@
+name: focus_lighthouse
+
+description: "Focus Lighthouse App"
+
+publish_to: 'none'
+
+version: 3.0.0+1
+
+environment:
+  sdk: ^3.9.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  cupertino_icons: ^1.0.8
+  flutter_riverpod: ^2.6.1
+  go_router: ^16.0.0
+  freezed_annotation: ^3.1.0
+  json_annotation: ^4.11.0
+  isar_community: ^3.3.0
+  isar_community_flutter_libs: ^3.3.0
+  path_provider: ^2.1.0
+  fl_chart: ^0.70.2
+  flutter_local_notifications: ^17.2.0
+  local_notifier: ^0.1.6
+  supabase_flutter: ^2.3.0
+  # 升级：2.5.x 对 Built-in Kotlin 兼容性更好
+  shared_preferences: ^2.5.0
+  http: ^1.2.0
+  flutter_markdown: ^0.7.6
+  flutter_overlay_window: ^0.4.4
+  window_manager: ^0.4.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^6.0.0
+  build_runner: ^2.5.4
+  freezed: ^3.2.5
+  json_serializable: ^6.9.5
+  isar_community_generator: ^3.3.0
+  flutter_launcher_icons: ^0.14.3
+
+flutter_launcher_icons:
+  android: true
+  image_path: "app_icon.png"
+
+flutter:
+  uses-material-design: true
+  assets:
+    - focus.png
+    - assets/images/

@@ -1,0 +1,143 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:focus_lighthouse/core/localization/app_localizations.dart';
+import 'package:focus_lighthouse/features/task/domain/entities/task_entity.dart';
+
+class TaskCard extends ConsumerWidget {
+  final TaskEntity task;
+  final VoidCallback? onTap;
+  final VoidCallback? onToggle;
+  final VoidCallback? onDelete;
+  final VoidCallback? onMoveToGroup;
+  final VoidCallback? onEdit;
+
+  const TaskCard({
+    super.key,
+    required this.task,
+    this.onTap,
+    this.onToggle,
+    this.onDelete,
+    this.onMoveToGroup,
+    this.onEdit,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final loc = ref.watch(appLocalizationsProvider);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    final priorityColor = switch (task.priority) {
+      TaskPriority.high => colorScheme.error,
+      TaskPriority.medium => colorScheme.tertiary,
+      TaskPriority.low => colorScheme.outline,
+    };
+
+    return Card(
+      color: task.isCompleted
+          ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.45)
+          : colorScheme.surface.withValues(alpha: 0.65),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            children: [
+              IconButton(
+                onPressed: onToggle,
+                icon: Icon(
+                  task.isCompleted
+                      ? Icons.check_circle
+                      : Icons.circle_outlined,
+                  color: task.isCompleted
+                      ? colorScheme.primary
+                      : colorScheme.outline,
+                ),
+                tooltip: task.isCompleted ? loc.markIncomplete : loc.markComplete,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      task.title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        decoration: task.isCompleted
+                            ? TextDecoration.lineThrough
+                            : null,
+                        color: task.isCompleted
+                            ? colorScheme.onSurface.withValues(alpha: 0.5)
+                            : colorScheme.onSurface,
+                      ),
+                    ),
+                    if (task.description.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        task.description,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: task.isCompleted
+                              ? colorScheme.onSurface.withValues(alpha: 0.4)
+                              : colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                    if (task.estimatedDurationMinutes != null) ...[
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.timer_outlined,
+                            size: 14,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '${task.estimatedDurationMinutes} min',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              Container(
+                width: 4,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: priorityColor,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              PopupMenuButton<String>(
+                icon: Icon(Icons.more_vert, color: colorScheme.onSurface.withValues(alpha: 0.5)),
+                onSelected: (value) {
+                  if (value == 'edit') {
+                    onEdit?.call();
+                  } else if (value == 'move') {
+                    onMoveToGroup?.call();
+                  } else if (value == 'delete') {
+                    onDelete?.call();
+                  }
+                },
+                itemBuilder: (context) => [
+                  PopupMenuItem(value: 'edit', child: Text(loc.edit)),
+                  if (onMoveToGroup != null)
+                    PopupMenuItem(value: 'move', child: Text(loc.moveToGroup)),
+                  PopupMenuItem(value: 'delete', child: Text(loc.delete)),
+                  PopupMenuItem(value: 'cancel', child: Text(loc.cancel)),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

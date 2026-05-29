@@ -1,0 +1,27 @@
+targets:
+  $default:
+    builders:
+      isar_community_generator:
+        enabled: true
+        generate_for:
+          include:
+            - lib/core/storage/task_collection.dart
+            - lib/core/storage/focus_session_collection.dart
+            - lib/core/storage/lighthouse_collection.dart
+            - lib/core/storage/ai_cache_collection.dart
+      json_serializable:
+        enabled: true
+        generate_for:
+          exclude:
+            - lib/core/storage/task_collection.dart
+            - lib/core/storage/focus_session_collection.dart
+            - lib/core/storage/lighthouse_collection.dart
+            - lib/core/storage/ai_cache_collection.dart
+      freezed:
+        enabled: true
+        generate_for:
+          exclude:
+            - lib/core/storage/task_collection.dart
+            - lib/core/storage/focus_session_collection.dart
+            - lib/core/storage/lighthouse_collection.dart
+            - lib/core/storage/ai_cache_collection.dart
