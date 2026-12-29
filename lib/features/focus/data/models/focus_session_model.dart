@@ -17,6 +17,7 @@ abstract class FocusSessionModel with _$FocusSessionModel {
     DateTime? completedAt,
     required String userId,
     @Default(true) bool isFocusSession,
+    @Default(false) bool keepTaskOpen,
   }) = _FocusSessionModel;
 
   factory FocusSessionModel.fromJson(Map<String, dynamic> json) =>
@@ -34,6 +35,7 @@ abstract class FocusSessionModel with _$FocusSessionModel {
       completedAt: entity.completedAt,
       userId: entity.userId,
       isFocusSession: entity.isFocusSession,
+      keepTaskOpen: entity.keepTaskOpen,
     );
   }
 
@@ -51,6 +53,7 @@ abstract class FocusSessionModel with _$FocusSessionModel {
       completedAt: completedAt,
       userId: userId,
       isFocusSession: isFocusSession,
+      keepTaskOpen: keepTaskOpen,
     );
   }
 }

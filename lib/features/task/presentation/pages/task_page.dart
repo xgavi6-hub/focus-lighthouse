@@ -66,14 +66,21 @@ class _TaskPageState extends ConsumerState<TaskPage> {
 
   Future<void> _onTaskTap(BuildContext context, TaskEntity task) async {
     final loc = ref.read(appLocalizationsProvider);
-    if (!_canStartTimer(loc)) return;
+    final account = ref.read(accountSessionProvider);
+    if (!account.active ||
+        task.userId != account.userId ||
+        !_canStartTimer(loc)) {
+      return;
+    }
     final navigator = Navigator.of(context);
     final action = await showTaskTimerSheet(context, task: task, loc: loc);
     if (action == null || action == TaskTimerAction.cancel) return;
-    if (!mounted || !_canStartTimer(loc)) return;
+    if (!mounted || !account.active || !_canStartTimer(loc)) return;
 
-    final isFocus = action == TaskTimerAction.focus;
-    final duration = task.timerMinutes;
+    final multiFocus = action == TaskTimerAction.multiFocus;
+    final isFocus = action == TaskTimerAction.focus || multiFocus;
+    // A multi-round task's estimate is its total, not one round's duration.
+    final duration = multiFocus ? null : task.timerMinutes;
 
     navigator.push(
       MaterialPageRoute(
@@ -81,6 +88,7 @@ class _TaskPageState extends ConsumerState<TaskPage> {
           initialDurationMinutes: duration,
           taskId: task.id,
           isFocusSession: isFocus,
+          keepTaskOpen: multiFocus,
           onSessionEnded: () {
             if (!routeContext.mounted) return;
             final route = ModalRoute.of(routeContext);

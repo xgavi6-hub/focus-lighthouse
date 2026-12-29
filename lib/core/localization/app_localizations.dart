@@ -120,6 +120,16 @@ class AppLocalizations {
       : 'Finish the current timer before starting a new task.';
   String get minutesRangeHint => language == AppLanguage.chinese ? '分钟（1-180）' : 'minutes (1-180)';
   String get focusTimerTitle => language == AppLanguage.chinese ? '开始专注计时' : 'Start Focus Timer';
+  String get multiFocusTimerTitle => language == AppLanguage.chinese
+      ? '开始多轮专注'
+      : 'Start multi-round focus';
+  String get multiFocusTimerSubtitle => language == AppLanguage.chinese
+      ? '选择本轮时长，结束后累计到任务；全部完成由你手动勾选。'
+      : 'Choose this round’s duration. Focus time accumulates; mark the task complete when ready.';
+  String taskFocusProgress(int minutes, int? estimate) =>
+      language == AppLanguage.chinese
+          ? '已专注 $minutes${estimate == null ? "" : " / $estimate"} 分钟'
+          : 'Focused $minutes${estimate == null ? "" : " / $estimate"} min';
   String get simpleTimerTitle => language == AppLanguage.chinese ? '开始简单计时' : 'Start Simple Timer';
 
   // ── Settings ──

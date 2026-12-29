@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:focus_lighthouse/core/localization/app_localizations.dart';
 import 'package:focus_lighthouse/features/task/domain/entities/task_entity.dart';
+import 'package:focus_lighthouse/features/task/presentation/providers/task_focus_minutes_provider.dart';
+import 'package:focus_lighthouse/shared/providers/current_user_provider.dart';
 
 class TaskCard extends ConsumerWidget {
   final TaskEntity task;
@@ -26,6 +28,16 @@ class TaskCard extends ConsumerWidget {
     final loc = ref.watch(appLocalizationsProvider);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final owner = ref.watch(currentUserIdProvider);
+    final totals = owner.isNotEmpty && task.userId == owner
+        ? ref.watch(taskFocusMinutesProvider(owner)).asData?.value
+        : null;
+    final actualMinutes = totals == null ? null : totals[task.id] ?? 0;
+    final durationText = actualMinutes != null
+        ? loc.taskFocusProgress(actualMinutes, task.timerMinutes)
+        : task.timerMinutes != null
+            ? '${task.timerMinutes} ${loc.minAbbr}'
+            : null;
 
     final priorityColor = switch (task.priority) {
       TaskPriority.high => colorScheme.error,
@@ -85,7 +97,7 @@ class TaskCard extends ConsumerWidget {
                         ),
                       ),
                     ],
-                    if (task.timerMinutes != null) ...[
+                    if (durationText != null) ...[
                       const SizedBox(height: 6),
                       Row(
                         children: [
@@ -95,10 +107,12 @@ class TaskCard extends ConsumerWidget {
                             color: colorScheme.onSurfaceVariant,
                           ),
                           const SizedBox(width: 4),
-                          Text(
-                            '${task.timerMinutes} ${loc.minAbbr}',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
+                          Flexible(
+                            child: Text(
+                              durationText,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                              ),
                             ),
                           ),
                         ],

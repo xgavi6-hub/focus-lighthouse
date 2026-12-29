@@ -150,7 +150,14 @@ void main() {
     tester,
   ) async {
     await openGroup();
-    await focus.startSession(taskId: 'a', durationMinutes: 7);
+    // Even an accidental keep-open request must preserve Group Flow's
+    // per-entry completion and automatic advance.
+    await focus.startSession(
+      taskId: 'a',
+      durationMinutes: 7,
+      keepTaskOpen: true,
+    );
+    expect(session().keepTaskOpen, isFalse);
     await tester.pump(const Duration(minutes: 7));
     expect(flow().phase, FlowState.break_);
     expect(repo.completed.map((s) => s.taskId), ['a']);

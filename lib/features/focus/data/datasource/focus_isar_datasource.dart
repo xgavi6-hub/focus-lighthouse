@@ -112,16 +112,19 @@ class FocusIsarDatasource implements FocusDatasource {
       final row = _toCollection(session)
         ..checkpointAt = captured
         ..isFocusSession = session.isFocusSession
+        ..keepTaskOpen = session.isFocusSession && session.keepTaskOpen
         ..pendingSync =
             session.timerStatus == TimerStatus.completed &&
             session.completedAt != null;
       if (old != null) row.id = old.id;
       await _isar.focusSessionCollections.put(row);
 
-      // Commit the linked task and both retry markers atomically. A crash
-      // between writes must never leave a completed timer on an open task.
+      // Existing single-round and group-flow sessions complete the task
+      // atomically. Multi-round focus only records this completed session.
       final taskId = row.taskId;
-      if (!row.pendingSync || taskId == null) return;
+      if (!row.pendingSync || taskId == null || row.keepTaskOpen == true) {
+        return;
+      }
       final task = await _isar.taskCollections.getByTaskId(taskId);
       if (task != null &&
           task.userId == _owner &&
@@ -171,6 +174,7 @@ class FocusIsarDatasource implements FocusDatasource {
       completedAt: collection.completedAt,
       userId: collection.userId,
       isFocusSession: collection.isFocusSession ?? true,
+      keepTaskOpen: collection.keepTaskOpen ?? false,
     );
   }
 }

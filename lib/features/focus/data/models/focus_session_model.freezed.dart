@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$FocusSessionModel {
 
- String get id; String? get taskId; int get durationMinutes; int get remainingSeconds; TimerStatus get timerStatus; DateTime? get startedAt; DateTime? get pausedAt; DateTime? get completedAt; String get userId; bool get isFocusSession;
+ String get id; String? get taskId; int get durationMinutes; int get remainingSeconds; TimerStatus get timerStatus; DateTime? get startedAt; DateTime? get pausedAt; DateTime? get completedAt; String get userId; bool get isFocusSession; bool get keepTaskOpen;
 /// Create a copy of FocusSessionModel
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -28,16 +28,16 @@ $FocusSessionModelCopyWith<FocusSessionModel> get copyWith => _$FocusSessionMode
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is FocusSessionModel&&(identical(other.id, id) || other.id == id)&&(identical(other.taskId, taskId) || other.taskId == taskId)&&(identical(other.durationMinutes, durationMinutes) || other.durationMinutes == durationMinutes)&&(identical(other.remainingSeconds, remainingSeconds) || other.remainingSeconds == remainingSeconds)&&(identical(other.timerStatus, timerStatus) || other.timerStatus == timerStatus)&&(identical(other.startedAt, startedAt) || other.startedAt == startedAt)&&(identical(other.pausedAt, pausedAt) || other.pausedAt == pausedAt)&&(identical(other.completedAt, completedAt) || other.completedAt == completedAt)&&(identical(other.userId, userId) || other.userId == userId)&&(identical(other.isFocusSession, isFocusSession) || other.isFocusSession == isFocusSession));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is FocusSessionModel&&(identical(other.id, id) || other.id == id)&&(identical(other.taskId, taskId) || other.taskId == taskId)&&(identical(other.durationMinutes, durationMinutes) || other.durationMinutes == durationMinutes)&&(identical(other.remainingSeconds, remainingSeconds) || other.remainingSeconds == remainingSeconds)&&(identical(other.timerStatus, timerStatus) || other.timerStatus == timerStatus)&&(identical(other.startedAt, startedAt) || other.startedAt == startedAt)&&(identical(other.pausedAt, pausedAt) || other.pausedAt == pausedAt)&&(identical(other.completedAt, completedAt) || other.completedAt == completedAt)&&(identical(other.userId, userId) || other.userId == userId)&&(identical(other.isFocusSession, isFocusSession) || other.isFocusSession == isFocusSession)&&(identical(other.keepTaskOpen, keepTaskOpen) || other.keepTaskOpen == keepTaskOpen));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,id,taskId,durationMinutes,remainingSeconds,timerStatus,startedAt,pausedAt,completedAt,userId,isFocusSession);
+int get hashCode => Object.hash(runtimeType,id,taskId,durationMinutes,remainingSeconds,timerStatus,startedAt,pausedAt,completedAt,userId,isFocusSession,keepTaskOpen);
 
 @override
 String toString() {
-  return 'FocusSessionModel(id: $id, taskId: $taskId, durationMinutes: $durationMinutes, remainingSeconds: $remainingSeconds, timerStatus: $timerStatus, startedAt: $startedAt, pausedAt: $pausedAt, completedAt: $completedAt, userId: $userId, isFocusSession: $isFocusSession)';
+  return 'FocusSessionModel(id: $id, taskId: $taskId, durationMinutes: $durationMinutes, remainingSeconds: $remainingSeconds, timerStatus: $timerStatus, startedAt: $startedAt, pausedAt: $pausedAt, completedAt: $completedAt, userId: $userId, isFocusSession: $isFocusSession, keepTaskOpen: $keepTaskOpen)';
 }
 
 
@@ -48,7 +48,7 @@ abstract mixin class $FocusSessionModelCopyWith<$Res>  {
   factory $FocusSessionModelCopyWith(FocusSessionModel value, $Res Function(FocusSessionModel) _then) = _$FocusSessionModelCopyWithImpl;
 @useResult
 $Res call({
- String id, String? taskId, int durationMinutes, int remainingSeconds, TimerStatus timerStatus, DateTime? startedAt, DateTime? pausedAt, DateTime? completedAt, String userId, bool isFocusSession
+ String id, String? taskId, int durationMinutes, int remainingSeconds, TimerStatus timerStatus, DateTime? startedAt, DateTime? pausedAt, DateTime? completedAt, String userId, bool isFocusSession, bool keepTaskOpen
 });
 
 
@@ -65,19 +65,20 @@ class _$FocusSessionModelCopyWithImpl<$Res>
 
 /// Create a copy of FocusSessionModel
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? taskId = freezed,Object? durationMinutes = null,Object? remainingSeconds = null,Object? timerStatus = null,Object? startedAt = freezed,Object? pausedAt = freezed,Object? completedAt = freezed,Object? userId = null,Object? isFocusSession = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? taskId = freezed,Object? durationMinutes = null,Object? remainingSeconds = null,Object? timerStatus = null,Object? startedAt = freezed,Object? pausedAt = freezed,Object? completedAt = freezed,Object? userId = null,Object? isFocusSession = null,Object? keepTaskOpen = null,}) {
   return _then(_self.copyWith(
-	id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
-	as String,taskId: freezed == taskId ? _self.taskId : taskId // ignore: cast_nullable_to_non_nullable
-	as String?,durationMinutes: null == durationMinutes ? _self.durationMinutes : durationMinutes // ignore: cast_nullable_to_non_nullable
-	as int,remainingSeconds: null == remainingSeconds ? _self.remainingSeconds : remainingSeconds // ignore: cast_nullable_to_non_nullable
-	as int,timerStatus: null == timerStatus ? _self.timerStatus : timerStatus // ignore: cast_nullable_to_non_nullable
-	as TimerStatus,startedAt: freezed == startedAt ? _self.startedAt : startedAt // ignore: cast_nullable_to_non_nullable
-	as DateTime?,pausedAt: freezed == pausedAt ? _self.pausedAt : pausedAt // ignore: cast_nullable_to_non_nullable
-	as DateTime?,completedAt: freezed == completedAt ? _self.completedAt : completedAt // ignore: cast_nullable_to_non_nullable
-	as DateTime?,userId: null == userId ? _self.userId : userId // ignore: cast_nullable_to_non_nullable
-	as String,isFocusSession: null == isFocusSession ? _self.isFocusSession : isFocusSession // ignore: cast_nullable_to_non_nullable
-	as bool,
+id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
+as String,taskId: freezed == taskId ? _self.taskId : taskId // ignore: cast_nullable_to_non_nullable
+as String?,durationMinutes: null == durationMinutes ? _self.durationMinutes : durationMinutes // ignore: cast_nullable_to_non_nullable
+as int,remainingSeconds: null == remainingSeconds ? _self.remainingSeconds : remainingSeconds // ignore: cast_nullable_to_non_nullable
+as int,timerStatus: null == timerStatus ? _self.timerStatus : timerStatus // ignore: cast_nullable_to_non_nullable
+as TimerStatus,startedAt: freezed == startedAt ? _self.startedAt : startedAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,pausedAt: freezed == pausedAt ? _self.pausedAt : pausedAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,completedAt: freezed == completedAt ? _self.completedAt : completedAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,userId: null == userId ? _self.userId : userId // ignore: cast_nullable_to_non_nullable
+as String,isFocusSession: null == isFocusSession ? _self.isFocusSession : isFocusSession // ignore: cast_nullable_to_non_nullable
+as bool,keepTaskOpen: null == keepTaskOpen ? _self.keepTaskOpen : keepTaskOpen // ignore: cast_nullable_to_non_nullable
+as bool,
   ));
 }
 
@@ -162,10 +163,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String? taskId,  int durationMinutes,  int remainingSeconds,  TimerStatus timerStatus,  DateTime? startedAt,  DateTime? pausedAt,  DateTime? completedAt,  String userId,  bool isFocusSession)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String? taskId,  int durationMinutes,  int remainingSeconds,  TimerStatus timerStatus,  DateTime? startedAt,  DateTime? pausedAt,  DateTime? completedAt,  String userId,  bool isFocusSession,  bool keepTaskOpen)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _FocusSessionModel() when $default != null:
-return $default(_that.id,_that.taskId,_that.durationMinutes,_that.remainingSeconds,_that.timerStatus,_that.startedAt,_that.pausedAt,_that.completedAt,_that.userId,_that.isFocusSession);case _:
+return $default(_that.id,_that.taskId,_that.durationMinutes,_that.remainingSeconds,_that.timerStatus,_that.startedAt,_that.pausedAt,_that.completedAt,_that.userId,_that.isFocusSession,_that.keepTaskOpen);case _:
   return orElse();
 
 }
@@ -183,10 +184,10 @@ return $default(_that.id,_that.taskId,_that.durationMinutes,_that.remainingSecon
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String? taskId,  int durationMinutes,  int remainingSeconds,  TimerStatus timerStatus,  DateTime? startedAt,  DateTime? pausedAt,  DateTime? completedAt,  String userId,  bool isFocusSession)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String? taskId,  int durationMinutes,  int remainingSeconds,  TimerStatus timerStatus,  DateTime? startedAt,  DateTime? pausedAt,  DateTime? completedAt,  String userId,  bool isFocusSession,  bool keepTaskOpen)  $default,) {final _that = this;
 switch (_that) {
 case _FocusSessionModel():
-return $default(_that.id,_that.taskId,_that.durationMinutes,_that.remainingSeconds,_that.timerStatus,_that.startedAt,_that.pausedAt,_that.completedAt,_that.userId,_that.isFocusSession);case _:
+return $default(_that.id,_that.taskId,_that.durationMinutes,_that.remainingSeconds,_that.timerStatus,_that.startedAt,_that.pausedAt,_that.completedAt,_that.userId,_that.isFocusSession,_that.keepTaskOpen);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -203,10 +204,10 @@ return $default(_that.id,_that.taskId,_that.durationMinutes,_that.remainingSecon
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String? taskId,  int durationMinutes,  int remainingSeconds,  TimerStatus timerStatus,  DateTime? startedAt,  DateTime? pausedAt,  DateTime? completedAt,  String userId,  bool isFocusSession)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String? taskId,  int durationMinutes,  int remainingSeconds,  TimerStatus timerStatus,  DateTime? startedAt,  DateTime? pausedAt,  DateTime? completedAt,  String userId,  bool isFocusSession,  bool keepTaskOpen)?  $default,) {final _that = this;
 switch (_that) {
 case _FocusSessionModel() when $default != null:
-return $default(_that.id,_that.taskId,_that.durationMinutes,_that.remainingSeconds,_that.timerStatus,_that.startedAt,_that.pausedAt,_that.completedAt,_that.userId,_that.isFocusSession);case _:
+return $default(_that.id,_that.taskId,_that.durationMinutes,_that.remainingSeconds,_that.timerStatus,_that.startedAt,_that.pausedAt,_that.completedAt,_that.userId,_that.isFocusSession,_that.keepTaskOpen);case _:
   return null;
 
 }
@@ -218,7 +219,7 @@ return $default(_that.id,_that.taskId,_that.durationMinutes,_that.remainingSecon
 @JsonSerializable()
 
 class _FocusSessionModel extends FocusSessionModel {
-  const _FocusSessionModel({required this.id, this.taskId, this.durationMinutes = 25, this.remainingSeconds = 25 * 60, this.timerStatus = TimerStatus.idle, this.startedAt, this.pausedAt, this.completedAt, required this.userId, this.isFocusSession = true}): super._();
+  const _FocusSessionModel({required this.id, this.taskId, this.durationMinutes = 25, this.remainingSeconds = 25 * 60, this.timerStatus = TimerStatus.idle, this.startedAt, this.pausedAt, this.completedAt, required this.userId, this.isFocusSession = true, this.keepTaskOpen = false}): super._();
   factory _FocusSessionModel.fromJson(Map<String, dynamic> json) => _$FocusSessionModelFromJson(json);
 
 @override final  String id;
@@ -231,6 +232,7 @@ class _FocusSessionModel extends FocusSessionModel {
 @override final  DateTime? completedAt;
 @override final  String userId;
 @override@JsonKey() final  bool isFocusSession;
+@override@JsonKey() final  bool keepTaskOpen;
 
 /// Create a copy of FocusSessionModel
 /// with the given fields replaced by the non-null parameter values.
@@ -245,16 +247,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _FocusSessionModel&&(identical(other.id, id) || other.id == id)&&(identical(other.taskId, taskId) || other.taskId == taskId)&&(identical(other.durationMinutes, durationMinutes) || other.durationMinutes == durationMinutes)&&(identical(other.remainingSeconds, remainingSeconds) || other.remainingSeconds == remainingSeconds)&&(identical(other.timerStatus, timerStatus) || other.timerStatus == timerStatus)&&(identical(other.startedAt, startedAt) || other.startedAt == startedAt)&&(identical(other.pausedAt, pausedAt) || other.pausedAt == pausedAt)&&(identical(other.completedAt, completedAt) || other.completedAt == completedAt)&&(identical(other.userId, userId) || other.userId == userId)&&(identical(other.isFocusSession, isFocusSession) || other.isFocusSession == isFocusSession));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _FocusSessionModel&&(identical(other.id, id) || other.id == id)&&(identical(other.taskId, taskId) || other.taskId == taskId)&&(identical(other.durationMinutes, durationMinutes) || other.durationMinutes == durationMinutes)&&(identical(other.remainingSeconds, remainingSeconds) || other.remainingSeconds == remainingSeconds)&&(identical(other.timerStatus, timerStatus) || other.timerStatus == timerStatus)&&(identical(other.startedAt, startedAt) || other.startedAt == startedAt)&&(identical(other.pausedAt, pausedAt) || other.pausedAt == pausedAt)&&(identical(other.completedAt, completedAt) || other.completedAt == completedAt)&&(identical(other.userId, userId) || other.userId == userId)&&(identical(other.isFocusSession, isFocusSession) || other.isFocusSession == isFocusSession)&&(identical(other.keepTaskOpen, keepTaskOpen) || other.keepTaskOpen == keepTaskOpen));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,id,taskId,durationMinutes,remainingSeconds,timerStatus,startedAt,pausedAt,completedAt,userId,isFocusSession);
+int get hashCode => Object.hash(runtimeType,id,taskId,durationMinutes,remainingSeconds,timerStatus,startedAt,pausedAt,completedAt,userId,isFocusSession,keepTaskOpen);
 
 @override
 String toString() {
-  return 'FocusSessionModel(id: $id, taskId: $taskId, durationMinutes: $durationMinutes, remainingSeconds: $remainingSeconds, timerStatus: $timerStatus, startedAt: $startedAt, pausedAt: $pausedAt, completedAt: $completedAt, userId: $userId, isFocusSession: $isFocusSession)';
+  return 'FocusSessionModel(id: $id, taskId: $taskId, durationMinutes: $durationMinutes, remainingSeconds: $remainingSeconds, timerStatus: $timerStatus, startedAt: $startedAt, pausedAt: $pausedAt, completedAt: $completedAt, userId: $userId, isFocusSession: $isFocusSession, keepTaskOpen: $keepTaskOpen)';
 }
 
 
@@ -265,7 +267,7 @@ abstract mixin class _$FocusSessionModelCopyWith<$Res> implements $FocusSessionM
   factory _$FocusSessionModelCopyWith(_FocusSessionModel value, $Res Function(_FocusSessionModel) _then) = __$FocusSessionModelCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String? taskId, int durationMinutes, int remainingSeconds, TimerStatus timerStatus, DateTime? startedAt, DateTime? pausedAt, DateTime? completedAt, String userId, bool isFocusSession
+ String id, String? taskId, int durationMinutes, int remainingSeconds, TimerStatus timerStatus, DateTime? startedAt, DateTime? pausedAt, DateTime? completedAt, String userId, bool isFocusSession, bool keepTaskOpen
 });
 
 
@@ -282,19 +284,20 @@ class __$FocusSessionModelCopyWithImpl<$Res>
 
 /// Create a copy of FocusSessionModel
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? taskId = freezed,Object? durationMinutes = null,Object? remainingSeconds = null,Object? timerStatus = null,Object? startedAt = freezed,Object? pausedAt = freezed,Object? completedAt = freezed,Object? userId = null,Object? isFocusSession = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? taskId = freezed,Object? durationMinutes = null,Object? remainingSeconds = null,Object? timerStatus = null,Object? startedAt = freezed,Object? pausedAt = freezed,Object? completedAt = freezed,Object? userId = null,Object? isFocusSession = null,Object? keepTaskOpen = null,}) {
   return _then(_FocusSessionModel(
-	id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
-	as String,taskId: freezed == taskId ? _self.taskId : taskId // ignore: cast_nullable_to_non_nullable
-	as String?,durationMinutes: null == durationMinutes ? _self.durationMinutes : durationMinutes // ignore: cast_nullable_to_non_nullable
-	as int,remainingSeconds: null == remainingSeconds ? _self.remainingSeconds : remainingSeconds // ignore: cast_nullable_to_non_nullable
-	as int,timerStatus: null == timerStatus ? _self.timerStatus : timerStatus // ignore: cast_nullable_to_non_nullable
-	as TimerStatus,startedAt: freezed == startedAt ? _self.startedAt : startedAt // ignore: cast_nullable_to_non_nullable
-	as DateTime?,pausedAt: freezed == pausedAt ? _self.pausedAt : pausedAt // ignore: cast_nullable_to_non_nullable
-	as DateTime?,completedAt: freezed == completedAt ? _self.completedAt : completedAt // ignore: cast_nullable_to_non_nullable
-	as DateTime?,userId: null == userId ? _self.userId : userId // ignore: cast_nullable_to_non_nullable
-	as String,isFocusSession: null == isFocusSession ? _self.isFocusSession : isFocusSession // ignore: cast_nullable_to_non_nullable
-	as bool,
+id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
+as String,taskId: freezed == taskId ? _self.taskId : taskId // ignore: cast_nullable_to_non_nullable
+as String?,durationMinutes: null == durationMinutes ? _self.durationMinutes : durationMinutes // ignore: cast_nullable_to_non_nullable
+as int,remainingSeconds: null == remainingSeconds ? _self.remainingSeconds : remainingSeconds // ignore: cast_nullable_to_non_nullable
+as int,timerStatus: null == timerStatus ? _self.timerStatus : timerStatus // ignore: cast_nullable_to_non_nullable
+as TimerStatus,startedAt: freezed == startedAt ? _self.startedAt : startedAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,pausedAt: freezed == pausedAt ? _self.pausedAt : pausedAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,completedAt: freezed == completedAt ? _self.completedAt : completedAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,userId: null == userId ? _self.userId : userId // ignore: cast_nullable_to_non_nullable
+as String,isFocusSession: null == isFocusSession ? _self.isFocusSession : isFocusSession // ignore: cast_nullable_to_non_nullable
+as bool,keepTaskOpen: null == keepTaskOpen ? _self.keepTaskOpen : keepTaskOpen // ignore: cast_nullable_to_non_nullable
+as bool,
   ));
 }
 

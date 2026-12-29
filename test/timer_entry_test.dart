@@ -126,6 +126,22 @@ void main() {
     },
   );
 
+  testWidgets('multi-round entry lets the user pick each round duration', (
+    tester,
+  ) async {
+    await open(tester, const TaskPage());
+    await tester.tap(find.text('Review'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text(loc.multiFocusTimerTitle));
+    await tester.tap(find.text(loc.multiFocusTimerTitle));
+    await tester.pumpAndSettle();
+    final page = tester.widget<FocusPage>(find.byType(FocusPage));
+    expect(page.keepTaskOpen, isTrue);
+    expect(page.isFocusSession, isTrue);
+    expect(page.taskId, 't');
+    expect(page.initialDurationMinutes, isNull);
+  });
+
   testWidgets(
     'new tasks reject invalid countdown minutes without losing the dialog',
     (tester) async {
