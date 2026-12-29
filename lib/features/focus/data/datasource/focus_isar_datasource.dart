@@ -127,7 +127,7 @@ class FocusIsarDatasource implements FocusDatasource {
           task.userId == _owner &&
           task.deletedAt == null &&
           !task.isCompleted) {
-        task.isCompleted = true;
+        task.setCompletion(true, completedAt: row.completedAt ?? clock.now());
         task.markChanged();
         await _isar.taskCollections.put(task);
       }

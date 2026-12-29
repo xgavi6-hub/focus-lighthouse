@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:focus_lighthouse/core/domain/task_schedule.dart';
+import 'package:focus_lighthouse/core/providers/local_day_provider.dart';
 import 'package:focus_lighthouse/core/localization/app_localizations.dart';
 import 'package:focus_lighthouse/features/task/domain/entities/task_entity.dart';
 
@@ -26,6 +28,8 @@ class TaskCard extends ConsumerWidget {
     final loc = ref.watch(appLocalizationsProvider);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final overdue = task.dueDate != null && !task.isCompleted &&
+        isTaskOverdue(task.dueDate, ref.watch(localDayProvider));
 
     final priorityColor = switch (task.priority) {
       TaskPriority.high => colorScheme.error,
@@ -101,6 +105,26 @@ class TaskCard extends ConsumerWidget {
                               color: colorScheme.onSurfaceVariant,
                             ),
                           ),
+                        ],
+                      ),
+                    ],
+                    if (task.dueDate != null) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          Text(
+                            '${overdue ? loc.taskOverdue : loc.taskDeadline}: ${task.dueDate}',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: overdue ? colorScheme.error : colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          if (task.repeatIntervalDays > 0)
+                            Text(
+                              task.repeatIntervalDays == 1 ? loc.taskDaily : loc.taskWeekly,
+                              style: theme.textTheme.labelSmall,
+                            ),
                         ],
                       ),
                     ],

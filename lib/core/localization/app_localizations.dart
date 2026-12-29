@@ -14,6 +14,18 @@ class AppLocalizations {
   String get statistics => language == AppLanguage.chinese ? '统计' : 'Stats';
   String get lighthouse => language == AppLanguage.chinese ? '灯塔' : 'Light';
 
+  // ── Task scheduling ──
+  String get taskDeadline => language == AppLanguage.chinese ? '截止日期' : 'Deadline';
+  String get clearTaskDeadline => language == AppLanguage.chinese ? '清除截止日期' : 'Clear deadline';
+  String get taskRepeat => language == AppLanguage.chinese ? '重复' : 'Repeat';
+  String get taskNoRepeat => language == AppLanguage.chinese ? '不重复' : 'No repeat';
+  String get taskDaily => language == AppLanguage.chinese ? '每天' : 'Daily';
+  String get taskWeekly => language == AppLanguage.chinese ? '每周' : 'Weekly';
+  String get taskOverdue => language == AppLanguage.chinese ? '已逾期' : 'Overdue';
+  String get taskRepeatHint => language == AppLanguage.chinese
+      ? '完成本次后，到了下一次计划日期自动生成新任务。未完成时不重复生成。'
+      : 'After completing this task, a new one appears on its next scheduled date. Unfinished tasks do not pile up.';
+
   // ── General UI ──
   String get skip => language == AppLanguage.chinese ? '跳过' : 'Skip';
   String get next => language == AppLanguage.chinese ? '下一步' : 'Next';

@@ -34,6 +34,7 @@ class PlanningTask {
   final String description;
   final int priority; // 0=low, 1=medium, 2=high
   final int? estimatedDurationMinutes;
+  final String? dueDate;
   final DateTime createdAt;
 
   const PlanningTask({
@@ -42,6 +43,7 @@ class PlanningTask {
     this.description = '',
     required this.priority,
     this.estimatedDurationMinutes,
+    this.dueDate,
     required this.createdAt,
   });
 }

@@ -1,5 +1,6 @@
 import 'package:clock/clock.dart';
 import 'package:focus_lighthouse/core/domain/focus_calendar.dart';
+import 'package:focus_lighthouse/core/domain/task_schedule.dart';
 import 'package:focus_lighthouse/core/storage/completed_sessions.dart';
 import 'package:isar_community/isar.dart';
 import 'package:focus_lighthouse/core/domain/entities/ai_planning_input.dart';
@@ -37,6 +38,7 @@ class AiDataAccess {
         description: t.description,
         priority: t.priority.index,
         estimatedDurationMinutes: t.estimatedDurationMinutes,
+        dueDate: validTaskDate(t.dueDate),
         createdAt: t.createdAt,
       );
     }).toList();

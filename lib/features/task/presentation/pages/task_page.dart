@@ -11,6 +11,7 @@ import 'package:focus_lighthouse/features/task/presentation/providers/group_flow
 import 'package:focus_lighthouse/features/task/presentation/providers/task_group_provider.dart';
 import 'package:focus_lighthouse/features/task/presentation/providers/task_provider.dart';
 import 'package:focus_lighthouse/features/task/presentation/widgets/task_card.dart';
+import 'package:focus_lighthouse/features/task/presentation/widgets/task_schedule_fields.dart';
 import 'package:focus_lighthouse/features/task/presentation/widgets/task_timer_sheet.dart';
 import 'package:focus_lighthouse/core/services/cloud/account_sync_provider.dart';
 import 'package:focus_lighthouse/shared/providers/current_user_provider.dart';
@@ -105,6 +106,8 @@ class _TaskPageState extends ConsumerState<TaskPage> {
     _selectedPriority = TaskPriority.medium;
     _estimatedDurationMinutes = null;
     var durationValid = true;
+    String? dueDate;
+    var repeatIntervalDays = 0;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -169,6 +172,15 @@ class _TaskPageState extends ConsumerState<TaskPage> {
                         Navigator.of(context).pop(true);
                       },
                     ),
+                    TaskScheduleFields(
+                      dueDate: dueDate,
+                      repeatIntervalDays: repeatIntervalDays,
+                      loc: loc,
+                      onChanged: (date, interval) => setDialogState(() {
+                        dueDate = date;
+                        repeatIntervalDays = interval;
+                      }),
+                    ),
                   ],
                 ),
               ),
@@ -203,6 +215,8 @@ class _TaskPageState extends ConsumerState<TaskPage> {
         priority: _selectedPriority,
         estimatedDurationMinutes: _estimatedDurationMinutes,
         groupName: groupName,
+        dueDate: dueDate,
+        repeatIntervalDays: repeatIntervalDays,
       );
     }
   }
@@ -565,6 +579,11 @@ class _TaskPageState extends ConsumerState<TaskPage> {
     for (final groupName in groupState.groupOrder) {
       final groupTasks = tasks.where((t) => groupState.taskToGroup[t.id] == groupName).toList();
       assigned.addAll(groupTasks.map((t) => t.id));
+      // Historical repeat occurrences remain inspectable, but starting a
+      // group must execute today's successor instead of every completed
+      // occurrence in its history. Preserve the old behavior for ordinary tasks.
+      final runnableGroupTasks = groupTasks.where((t) =>
+          !t.isCompleted || t.repeatIntervalDays == 0).toList();
 
       final isCollapsed = _collapsedGroups.contains(groupName);
       final flow = ref.read(groupFlowProvider);
@@ -598,10 +617,10 @@ class _TaskPageState extends ConsumerState<TaskPage> {
             _handleGroupAction(result, groupName);
           }
         },
-        onPlay: groupTasks.isNotEmpty && !flow.isActive && timerIdle ? () {
+        onPlay: runnableGroupTasks.isNotEmpty && !flow.isActive && timerIdle ? () {
           if (!_canStartTimer(loc)) return;
-          ref.read(groupFlowProvider.notifier).startGroupFlow(groupName, groupTasks);
-          final firstTask = groupTasks.first;
+          ref.read(groupFlowProvider.notifier).startGroupFlow(groupName, runnableGroupTasks);
+          final firstTask = runnableGroupTasks.first;
           ref.read(focusProvider.notifier).startSession(
             taskId: firstTask.id,
             durationMinutes: firstTask.timerMinutes,
@@ -670,6 +689,8 @@ class _EditTaskPageState extends ConsumerState<_EditTaskPage> {
   late final _titleC = TextEditingController(text: widget.task.title);
   late final _descC = TextEditingController(text: widget.task.description);
   late var _priority = widget.task.priority;
+  late String? _dueDate = widget.task.dueDate;
+  late int _repeatIntervalDays = widget.task.repeatIntervalDays;
   late final _durC = TextEditingController(
     text: widget.task.estimatedDurationMinutes?.toString() ?? '',
   );
@@ -693,6 +714,9 @@ class _EditTaskPageState extends ConsumerState<_EditTaskPage> {
         priority: _priority,
         estimatedDurationMinutes: duration,
         clearEstimatedDuration: duration == null,
+        dueDate: _dueDate,
+        clearDueDate: _dueDate == null,
+        repeatIntervalDays: _repeatIntervalDays,
         updatedAt: DateTime.now(),
       ),
     );
@@ -749,6 +773,15 @@ class _EditTaskPageState extends ConsumerState<_EditTaskPage> {
                   errorText: durationValid ? null : widget.loc.minutesRangeHint,
                 ),
                 keyboardType: TextInputType.number,
+              ),
+              TaskScheduleFields(
+                dueDate: _dueDate,
+                repeatIntervalDays: _repeatIntervalDays,
+                loc: widget.loc,
+                onChanged: (date, interval) => setState(() {
+                  _dueDate = date;
+                  _repeatIntervalDays = interval;
+                }),
               ),
             ],
           ),
