@@ -14,6 +14,7 @@ import 'package:focus_lighthouse/core/services/cloud/cloud_sync_service.dart';
 import 'package:focus_lighthouse/core/storage/focus_session_collection.dart';
 import 'package:focus_lighthouse/core/storage/isar_provider.dart';
 import 'package:focus_lighthouse/core/storage/isar_service.dart';
+import 'package:focus_lighthouse/core/storage/recurring_tasks.dart';
 import 'package:focus_lighthouse/core/storage/task_collection.dart';
 import 'package:focus_lighthouse/features/focus/data/datasource/focus_isar_datasource.dart';
 import 'package:focus_lighthouse/features/focus/data/models/focus_session_model.dart';
@@ -230,6 +231,70 @@ void main() {
         expect((await tasks.getTaskById(id: 'lesson')).isCompleted, isFalse);
         await tasks.updateCompletion(id: 'lesson', completed: true);
         expect((await tasks.getTaskById(id: 'lesson')).isCompleted, isTrue);
+      },
+    );
+
+    test(
+      'recurring tasks advance only after multi-round task completion',
+      () async {
+        final tasks = TaskIsarDatasource(_DB(isar), 'A');
+        final source = FocusIsarDatasource(_DB(isar), 'A');
+        await tasks.createTask(
+          task: TaskModel(
+            id: 'daily',
+            title: 'Daily study',
+            userId: 'A',
+            createdAt: now,
+            dueDate: '2026-06-18',
+            repeatIntervalDays: 1,
+          ),
+        );
+        await source.saveSession(
+          session: finished(
+            'daily-round-1',
+            40,
+            keepOpen: true,
+            taskId: 'daily',
+          ),
+        );
+        await source.saveSession(
+          session: finished(
+            'daily-round-2',
+            35,
+            keepOpen: true,
+            taskId: 'daily',
+          ),
+        );
+        expect((await tasks.getTaskById(id: 'daily')).isCompleted, isFalse);
+        expect(
+          await materializeRecurringTasks(
+            isar,
+            userId: 'A',
+            today: now.add(const Duration(days: 1)),
+          ),
+          isEmpty,
+        );
+        await withClock(
+          Clock.fixed(now),
+          () => tasks.updateCompletion(id: 'daily', completed: true),
+        );
+        final next = await materializeRecurringTasks(
+          isar,
+          userId: 'A',
+          today: now.add(const Duration(days: 1)),
+        );
+        expect(next.single.parentId, 'daily');
+        final child = (await isar.taskCollections.getByTaskId(next.single.id))!;
+        expect(child.dueDate, '2026-06-19');
+        expect(child.isCompleted, isFalse);
+        expect(
+          await materializeRecurringTasks(
+            isar,
+            userId: 'A',
+            today: now.add(const Duration(days: 1)),
+          ),
+          isEmpty,
+        );
       },
     );
 
