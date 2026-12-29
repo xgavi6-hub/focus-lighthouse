@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:focus_lighthouse/core/services/diagnostics.dart';
+
 /// A single chunk emitted during streaming.
 ///
 /// Pure data — no UI callbacks. The presentation layer
@@ -71,31 +73,20 @@ class AiStreamingResponse<T> {
   }) : chunks = chunks.asBroadcastStream() {
     // Auto-complete when the stream controller closes.
     // Uses broadcast stream so callers can also listen independently.
-    try {
-      this.chunks.listen(
-        (_) {},
-        onDone: () {
-          if (!_doneCompleter.isCompleted) {
-            _doneCompleter.complete();
-          }
-        },
-        onError: (error, stack) {
-          if (!_doneCompleter.isCompleted) {
-            _doneCompleter.completeError(error, stack);
-          }
-        },
-        cancelOnError: false,
-      );
-      // ignore: avoid_print
-      print('[STREAM OK] aiStreamingResponse chunks');
-    } catch (e, st) {
-      // ignore: avoid_print
-      print('[STREAM FAIL] aiStreamingResponse chunks');
-      // ignore: avoid_print
-      print(e);
-      // ignore: avoid_print
-      print(st);
-    }
+    this.chunks.listen(
+      (_) {},
+      onDone: () {
+        if (!_doneCompleter.isCompleted) {
+          _doneCompleter.complete();
+        }
+      },
+      onError: (error, stack) {
+        if (!_doneCompleter.isCompleted) {
+          _doneCompleter.completeError(error, stack);
+        }
+      },
+      cancelOnError: false,
+    );
   }
 
   /// Callback invoked when [cancel] is called.
@@ -105,10 +96,12 @@ class AiStreamingResponse<T> {
   /// Cancel the stream. After calling this, no more chunks
   /// will be emitted and [done] will complete.
   void cancel() {
+    if (_isCancelled) return;
     _isCancelled = true;
-    onCancel?.call();
-    if (!_doneCompleter.isCompleted) {
-      _doneCompleter.complete();
+    try {
+      onCancel?.call();
+    } finally {
+      if (!_doneCompleter.isCompleted) _doneCompleter.complete();
     }
   }
 
@@ -133,9 +126,17 @@ class AiStreamingResponse<T> {
     String previousBuffer = '';
 
     try {
-      rawStream.listen(
+      final source = rawStream.listen(
         (text) {
+          if (controller.isClosed) return;
           if (response._isCancelled) {
+            controller.close();
+            return;
+          }
+          if (!text.startsWith(previousBuffer)) {
+            controller.addError(
+              const FormatException('Invalid cumulative AI stream'),
+            );
             controller.close();
             return;
           }
@@ -143,22 +144,26 @@ class AiStreamingResponse<T> {
           previousBuffer = text;
           response._rawBuffer = text;
 
-          controller.add(AiStreamingChunk(
-            text: delta,
-            index: chunkIndex,
-            isFinal: false,
-            accumulatedText: text,
-          ));
+          controller.add(
+            AiStreamingChunk(
+              text: delta,
+              index: chunkIndex,
+              isFinal: false,
+              accumulatedText: text,
+            ),
+          );
           chunkIndex++;
         },
         onDone: () {
           if (!controller.isClosed) {
-            controller.add(AiStreamingChunk(
-              text: '',
-              index: chunkIndex,
-              isFinal: true,
-              accumulatedText: response._rawBuffer,
-            ));
+            controller.add(
+              AiStreamingChunk(
+                text: '',
+                index: chunkIndex,
+                isFinal: true,
+                accumulatedText: response._rawBuffer,
+              ),
+            );
             controller.close();
           }
         },
@@ -168,17 +173,14 @@ class AiStreamingResponse<T> {
             controller.close();
           }
         },
-        cancelOnError: false,
+        cancelOnError: true,
       );
-      // ignore: avoid_print
-      print('[STREAM OK] aiStreamingResponse rawStream');
-    } catch (e, st) {
-      // ignore: avoid_print
-      print('[STREAM FAIL] aiStreamingResponse rawStream');
-      // ignore: avoid_print
-      print(e);
-      // ignore: avoid_print
-      print(st);
+      controller.onCancel = () =>
+          bestEffort('Cancel upstream AI stream', source.cancel);
+      response.onCancel = controller.close;
+    } catch (error, stack) {
+      controller.addError(error, stack);
+      controller.close();
     }
 
     return response;
@@ -201,12 +203,14 @@ class AiStreamingResponse<T> {
     response._rawBuffer = fullText;
 
     // Emit a single final chunk
-    controller.add(AiStreamingChunk(
-      text: fullText,
-      index: 0,
-      isFinal: true,
-      accumulatedText: fullText,
-    ));
+    controller.add(
+      AiStreamingChunk(
+        text: fullText,
+        index: 0,
+        isFinal: true,
+        accumulatedText: fullText,
+      ),
+    );
     controller.close();
 
     return response;

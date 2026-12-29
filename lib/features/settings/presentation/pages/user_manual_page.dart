@@ -134,7 +134,7 @@ Windows：下载 focus_lighthouse_Windows.zip，解压到任意文件夹，运�
 
 ## AI 功能
 
-基于阿里云通义千问大模型（qwen-plus）
+在「设置 → AI 服务配置」中自行填写提供商名称、HTTPS API 地址、模型 ID 和 API Key。支持 OpenAI 兼容的 Chat Completions 接口。密钥按账号保存在本机。使用 AI 时，输入、任务和专注数据会发送给所选服务商。
 
 ### 智能规划
 

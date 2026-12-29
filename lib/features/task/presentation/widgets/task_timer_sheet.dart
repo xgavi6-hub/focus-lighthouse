@@ -12,16 +12,18 @@ Future<TaskTimerAction?> showTaskTimerSheet(
   required AppLocalizations loc,
 }) {
   final theme = Theme.of(context);
-  final duration = task.estimatedDurationMinutes;
+  final duration = task.timerMinutes;
 
   return showModalBottomSheet<TaskTimerAction>(
     context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
     builder: (ctx) {
       return SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,

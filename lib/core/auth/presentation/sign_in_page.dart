@@ -75,10 +75,10 @@ class SignInPage extends ConsumerWidget {
                         await ref
                             .read(authServiceProvider)
                             .signInAnonymously();
-                      } catch (e) {
+                      } catch (_) {
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('${loc.signInFailedPrefix}$e')),
+                            SnackBar(content: Text(loc.signInFailed)),
                           );
                         }
                       }

@@ -115,6 +115,9 @@ class AppLocalizations {
     'illuminator': '灯塔等级达到 10 级',
     'storm_rider': '一周内完成 10 次专注时段',
   };
+  String get finishCurrentTimer => language == AppLanguage.chinese
+      ? '请先结束当前计时，再开始新任务。'
+      : 'Finish the current timer before starting a new task.';
   String get minutesRangeHint => language == AppLanguage.chinese ? '分钟（1-180）' : 'minutes (1-180)';
   String get focusTimerTitle => language == AppLanguage.chinese ? '开始专注计时' : 'Start Focus Timer';
   String get simpleTimerTitle => language == AppLanguage.chinese ? '开始简单计时' : 'Start Simple Timer';
@@ -220,6 +223,7 @@ class AppLocalizations {
   String get confirmNewPassword => language == AppLanguage.chinese ? '确认新密码' : 'Confirm new password';
   String get passwordMismatch => language == AppLanguage.chinese ? '两次输入的密码不一致' : 'Passwords do not match';
   String get passwordChanged => language == AppLanguage.chinese ? '密码已修改' : 'Password changed';
+  String get pinStorageError => language == AppLanguage.chinese ? '无法验证或保存退出密码，请重试。' : 'Unable to verify or save the exit PIN. Try again.';
   String get wrongPassword => language == AppLanguage.chinese ? '密码错误' : 'Wrong password';
   String get passwordMustBe4Digits => language == AppLanguage.chinese ? '密码必须为4位数字' : 'Password must be 4 digits';
 
@@ -299,6 +303,30 @@ class AppLocalizations {
   String get initialPasswordDesc => language == AppLanguage.chinese ? '专注锁屏的初始密码为：0000\n\n可在设置中修改密码。' : 'Initial fortress exit password: 0000\n\nYou can change it in Settings.';
 
   // ── AI page ──
+  String get aiSettings => language == AppLanguage.chinese ? 'AI 服务配置' : 'AI service settings';
+  String get aiSetupHint => language == AppLanguage.chinese ? '填写提供商、API 地址、模型和密钥后，即可使用规划、分析和洞察。' : 'Enter your provider, API URL, model and key to use planning, analysis and insights.';
+  String get aiSetup => language == AppLanguage.chinese ? '配置 AI 服务' : 'Set up AI';
+  String get aiProviderName => language == AppLanguage.chinese ? '提供商名称' : 'Provider name';
+  String get aiProviderHint => language == AppLanguage.chinese ? '自定义名称，仅用于显示' : 'A label of your choice';
+  String get aiApiUrl => language == AppLanguage.chinese ? 'API 地址' : 'API URL';
+  String get aiApiUrlHint => language == AppLanguage.chinese ? '填写基础地址或完整的 Chat Completions 地址' : 'Base URL or complete Chat Completions URL';
+  String get aiModel => language == AppLanguage.chinese ? '模型名称' : 'Model name';
+  String get aiModelHint => language == AppLanguage.chinese ? '按提供商文档填写完整模型 ID' : 'Exact model ID from the provider';
+  String get aiKeySaved => language == AppLanguage.chinese ? '已保存，留空沿用原密钥' : 'Saved. Leave blank to keep the existing key.';
+  String get aiKeyRequired => language == AppLanguage.chinese ? '请为此地址填写有效的 API Key' : 'Enter a valid API key for this URL.';
+  String get aiRequired => language == AppLanguage.chinese ? '请填写此项' : 'Required';
+  String get aiInvalidUrl => language == AppLanguage.chinese ? '请填写 HTTPS 地址，去掉账号、查询参数和片段' : 'Use HTTPS without credentials, query parameters or fragments.';
+  String get aiPrivacy => language == AppLanguage.chinese ? '支持 OpenAI 兼容的 Chat Completions 接口。配置仅保存在当前账号的本机安全存储中。使用 AI 时，输入、相关任务和专注记录会发送至填写的地址。请确认该地址可信。' : 'Use an OpenAI-compatible Chat Completions endpoint. Settings are stored securely on this device for your account. AI sends your input, relevant tasks and focus history to this URL. Only use a provider you trust.';
+  String get aiTest => language == AppLanguage.chinese ? '测试连接' : 'Test connection';
+  String get aiTestHint => language == AppLanguage.chinese ? '测试会发送一次简短请求，可能产生费用。' : 'Testing sends a short request and may incur charges.';
+  String get aiConnected => language == AppLanguage.chinese ? '连接成功，模型已响应' : 'Connected. The model responded.';
+  String get aiClear => language == AppLanguage.chinese ? '清除本机配置' : 'Clear local settings';
+  String get aiClearConfirm => language == AppLanguage.chinese ? '清除此账号在本机的 AI 配置和密钥？' : 'Remove the AI settings and key for this account on this device?';
+  String get aiStoreError => language == AppLanguage.chinese ? '无法访问本机安全存储，请重试。' : 'Cannot access secure storage. Try again.';
+  String get aiBadKey => language == AppLanguage.chinese ? '认证失败，请检查 API Key 和模型权限。' : 'Check the API key and model permissions.';
+  String get aiBadResponse => language == AppLanguage.chinese ? '响应格式不兼容，请检查接口地址和模型。' : 'Incompatible response. Check the endpoint and model.';
+  String get aiNetworkError => language == AppLanguage.chinese ? '连接失败，请检查网络和接口地址。' : 'Check your connection and API URL.';
+  String get aiHttpError => language == AppLanguage.chinese ? '请求失败，请检查地址、模型和额度。' : 'Check the endpoint, model and quota.';
   String get lighthouseAi => language == AppLanguage.chinese ? '灯塔 AI' : 'Lighthouse AI';
   String get planTab => language == AppLanguage.chinese ? '计划' : 'Plan';
   String get analyzeTab => language == AppLanguage.chinese ? '分析' : 'Analyze';
@@ -323,7 +351,7 @@ class AppLocalizations {
   String get finalConfirmation => language == AppLanguage.chinese ? '最终确认' : 'Final Confirmation';
   String get sessionLostWarning => language == AppLanguage.chinese ? '当前会话和未保存的进度将丢失。是否继续？' : 'Your current session and unsaved progress will be lost. Continue?';
   String get yesSignOut => language == AppLanguage.chinese ? '确认退出' : 'Yes, Sign Out';
-  String get signOutFailedPrefix => language == AppLanguage.chinese ? '退出登录失败：' : 'Sign out failed: ';
+  String get signOutFailed => language == AppLanguage.chinese ? '退出登录失败，请重试。' : 'Sign-out failed. Please try again.';
 
   // ── Auth ──
   String get focusLighthouseTitle => language == AppLanguage.chinese ? '专注灯塔' : 'Focus Lighthouse';
@@ -342,8 +370,8 @@ class AppLocalizations {
   String get passwordMinLength => language == AppLanguage.chinese ? '密码至少需要6个字符' : 'Password must be at least 6 characters';
   String get emailAlreadyRegistered => language == AppLanguage.chinese ? '该邮箱已注册。请切换到登录模式。' : 'This email is already registered. Switch to Sign In below.';
   String get invalidEmailOrPassword => language == AppLanguage.chinese ? '邮箱或密码无效。请重试。' : 'Invalid email or password. Please try again.';
-  String get signInFailedPrefix => language == AppLanguage.chinese ? '登录失败：' : 'Sign in failed: ';
-  String get signUpFailedPrefix => language == AppLanguage.chinese ? '注册失败：' : 'Sign up failed: ';
+  String get signInFailed => language == AppLanguage.chinese ? '登录失败，请稍后重试。' : 'Sign-in failed. Please try again.';
+  String get signUpFailed => language == AppLanguage.chinese ? '注册失败，请稍后重试。' : 'Sign-up failed. Please try again.';
 
   // ── Group Flow ──
   String get breakTime => language == AppLanguage.chinese ? '休息中' : 'Break Time';

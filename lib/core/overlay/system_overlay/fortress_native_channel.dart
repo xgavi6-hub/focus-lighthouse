@@ -1,5 +1,6 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+
+import 'package:focus_lighthouse/core/services/diagnostics.dart';
 
 /// Thin wrapper around the existing native Fortress overlay MethodChannel.
 ///
@@ -20,7 +21,7 @@ class FortressNativeChannel {
       final result = await _channel.invokeMethod<bool>('isOverlayPermissionGranted');
       return result ?? false;
     } catch (e) {
-      debugPrint('[fortress] NATIVE isPermissionGranted failed: $e');
+      reportFailure('Check overlay permission', e);
       return false;
     }
   }
@@ -30,7 +31,7 @@ class FortressNativeChannel {
     try {
       await _channel.invokeMethod('requestOverlayPermission');
     } catch (e) {
-      debugPrint('[fortress] NATIVE requestPermission failed: $e');
+      reportFailure('Request overlay permission', e);
     }
   }
 
@@ -44,11 +45,10 @@ class FortressNativeChannel {
       await _channel.invokeMethod('startFortress', {
         'durationMinutes': durationMinutes,
         'whitelist': whitelist,
-        if (locale != null) 'locale': locale,
+        'locale': ?locale,
       });
-      debugPrint('[fortress] NATIVE startFortress OK');
     } catch (e) {
-      debugPrint('[fortress] NATIVE startFortress FAILED: $e');
+      reportFailure('Start native lock', e);
     }
   }
 
@@ -61,11 +61,10 @@ class FortressNativeChannel {
     try {
       await _channel.invokeMethod('startBackgroundTimer', {
         'durationMinutes': durationMinutes,
-        if (locale != null) 'locale': locale,
+        'locale': ?locale,
       });
-      debugPrint('[fortress] NATIVE startBackgroundTimer OK ($durationMinutes min)');
     } catch (e) {
-      debugPrint('[fortress] NATIVE startBackgroundTimer FAILED: $e');
+      reportFailure('Start background timer', e);
     }
   }
 
@@ -74,7 +73,7 @@ class FortressNativeChannel {
     try {
       await _channel.invokeMethod('stopBackgroundTimer');
     } catch (e) {
-      debugPrint('[fortress] NATIVE stopBackgroundTimer FAILED: $e');
+      reportFailure('Stop background timer', e);
     }
   }
 
@@ -83,7 +82,7 @@ class FortressNativeChannel {
     try {
       await _channel.invokeMethod('requestAutoStartPermission');
     } catch (e) {
-      debugPrint('[fortress] NATIVE requestAutoStartPermission failed: $e');
+      reportFailure('Open battery settings', e);
     }
   }
 
@@ -91,29 +90,8 @@ class FortressNativeChannel {
   static Future<void> stopFortress() async {
     try {
       await _channel.invokeMethod('stopFortress');
-      debugPrint('[fortress] NATIVE stopFortress OK');
     } catch (e) {
-      debugPrint('[fortress] NATIVE stopFortress FAILED: $e');
-    }
-  }
-
-  /// Set the fortress exit password (4 digits).
-  static Future<void> setExitPassword(String password) async {
-    try {
-      await _channel.invokeMethod('setExitPassword', {'password': password});
-    } catch (e) {
-      debugPrint('[fortress] NATIVE setExitPassword FAILED: $e');
-    }
-  }
-
-  /// Get the current fortress exit password.
-  static Future<String> getExitPassword() async {
-    try {
-      final result = await _channel.invokeMethod<String>('getExitPassword');
-      return result ?? '0000';
-    } catch (e) {
-      debugPrint('[fortress] NATIVE getExitPassword FAILED: $e');
-      return '0000';
+      reportFailure('Stop native lock', e);
     }
   }
 }

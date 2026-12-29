@@ -1,5 +1,6 @@
+import 'package:clock/clock.dart';
 import 'dart:async';
-import 'package:flutter/foundation.dart';
+import 'package:focus_lighthouse/core/services/diagnostics.dart';
 import 'package:focus_lighthouse/core/services/notification_id.dart';
 import 'package:focus_lighthouse/core/services/notification_service.dart';
 import 'package:focus_lighthouse/core/services/reminder_scheduler.dart';
@@ -10,9 +11,8 @@ class ReminderSchedulerImpl implements ReminderScheduler {
   final StreamController<StreakStatus> _streakWarningController =
       StreamController<StreakStatus>.broadcast();
 
-  ReminderSchedulerImpl({
-    required NotificationService notificationService,
-  }) : _notificationService = notificationService;
+  ReminderSchedulerImpl({required NotificationService notificationService})
+    : _notificationService = notificationService;
 
   @override
   Stream<StreakStatus> get streakWarningStream =>
@@ -27,31 +27,32 @@ class ReminderSchedulerImpl implements ReminderScheduler {
   }) async {
     await cancelDailyReminder();
 
-    final now = DateTime.now();
+    final now = clock.now();
     var scheduledAt = DateTime(now.year, now.month, now.day, hour, minute);
     if (scheduledAt.isBefore(now)) {
-      scheduledAt = scheduledAt.add(const Duration(days: 1));
+      scheduledAt = DateTime(now.year, now.month, now.day + 1, hour, minute);
     }
 
-    debugPrint('[REMIN] Scheduling daily reminder at $scheduledAt (hour=$hour min=$minute)');
     try {
       await _notificationService.schedule(
         id: NotificationId.dailyReminder,
         title: title ?? 'Time to Focus',
-        body: body ?? 'Your daily focus session is waiting. Keep your streak alive!',
+        body:
+            body ??
+            'Your daily focus session is waiting. Keep your streak alive!',
         scheduledAt: scheduledAt,
         payload: const NotificationPayload(screen: 'focus'),
         recurring: true,
       );
-      debugPrint('[REMIN] Daily reminder scheduled OK');
-    } catch (e) {
-      debugPrint('[REMIN] Daily reminder FAILED: $e');
+    } catch (error) {
+      reportFailure('Schedule daily reminder', error);
     }
   }
 
   @override
   Future<void> scheduleStreakWarning({
     required int checkHour,
+    bool tomorrow = false,
     String? title,
     String? body,
   }) async {
@@ -60,16 +61,23 @@ class ReminderSchedulerImpl implements ReminderScheduler {
     // Schedule a one-shot check notification for the given hour.
     // If the user completes a session before the check time,
     // FocusNotifier cancels this notification.
-    final now = DateTime.now();
-    var scheduledAt = DateTime(now.year, now.month, now.day, checkHour, 0);
-    if (scheduledAt.isBefore(now)) {
-      scheduledAt = scheduledAt.add(const Duration(days: 1));
-    }
+    final now = clock.now();
+    final scheduledAt = DateTime(
+      now.year,
+      now.month,
+      now.day + (tomorrow ? 1 : 0),
+      checkHour,
+    );
+    // If today's warning time already passed, the streak could be broken by
+    // tomorrow. Do not send a stale warning for yesterday's streak.
+    if (!scheduledAt.isAfter(now)) return;
 
     await _notificationService.schedule(
       id: NotificationId.streakWarning,
       title: title ?? 'Streak at Risk',
-      body: body ?? 'You haven\'t completed a focus session today. Don\'t break your streak!',
+      body:
+          body ??
+          'You haven\'t completed a focus session today. Don\'t break your streak!',
       scheduledAt: scheduledAt,
       payload: const NotificationPayload(screen: 'focus'),
       recurring: false,

@@ -10,6 +10,8 @@ class ThemeModeConverter implements JsonConverter<ThemeMode, int> {
   @override
   ThemeMode fromJson(int json) {
     switch (json) {
+      case 0:
+        return ThemeMode.system;
       case 1:
         return ThemeMode.light;
       case 2:
@@ -32,19 +34,22 @@ class ThemeModeConverter implements JsonConverter<ThemeMode, int> {
   }
 }
 
-class TimeOfDayConverter implements JsonConverter<TimeOfDay?, Map<String, int>?> {
+class TimeOfDayConverter
+    implements JsonConverter<TimeOfDay?, Map<String, dynamic>?> {
   const TimeOfDayConverter();
 
   @override
-  TimeOfDay? fromJson(Map<String, int>? json) {
+  TimeOfDay? fromJson(Map<String, dynamic>? json) {
     if (json == null) return null;
     final hour = json['hour'] ?? 9;
     final minute = json['minute'] ?? 0;
+    if (hour is! int || minute is! int) return null;
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
     return TimeOfDay(hour: hour, minute: minute);
   }
 
   @override
-  Map<String, int>? toJson(TimeOfDay? object) {
+  Map<String, dynamic>? toJson(TimeOfDay? object) {
     if (object == null) return null;
     return {'hour': object.hour, 'minute': object.minute};
   }
@@ -52,6 +57,8 @@ class TimeOfDayConverter implements JsonConverter<TimeOfDay?, Map<String, int>?>
 
 @freezed
 abstract class SettingsEntity with _$SettingsEntity {
+  static const focusPresets = [15, 25, 45, 60];
+
   const factory SettingsEntity({
     @ThemeModeConverter() @Default(ThemeMode.dark) ThemeMode themeMode,
     @Default(45) int focusPresetMinutes,

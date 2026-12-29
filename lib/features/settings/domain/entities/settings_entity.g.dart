@@ -12,14 +12,14 @@ _SettingsEntity _$SettingsEntityFromJson(
   themeMode: json['themeMode'] == null
       ? ThemeMode.dark
       : const ThemeModeConverter().fromJson((json['themeMode'] as num).toInt()),
-  focusPresetMinutes: (json['focusPresetMinutes'] as num?)?.toInt() ?? 25,
+  focusPresetMinutes: (json['focusPresetMinutes'] as num?)?.toInt() ?? 45,
   notificationsEnabled: json['notificationsEnabled'] as bool? ?? true,
   soundEnabled: json['soundEnabled'] as bool? ?? true,
   hapticEnabled: json['hapticEnabled'] as bool? ?? true,
   fortressWhitelistEnabled: json['fortressWhitelistEnabled'] as bool? ?? false,
   hasCompletedOnboarding: json['hasCompletedOnboarding'] as bool? ?? false,
   dailyReminderTime: const TimeOfDayConverter().fromJson(
-    json['dailyReminderTime'] as Map<String, int>?,
+    json['dailyReminderTime'] as Map<String, dynamic>?,
   ),
 );
 

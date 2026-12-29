@@ -1,6 +1,7 @@
+import 'package:focus_lighthouse/core/services/diagnostics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:focus_lighthouse/core/storage/account_preferences.dart';
 import 'package:focus_lighthouse/core/providers/settings_defaults.dart';
 import 'package:focus_lighthouse/core/services/services_provider.dart';
 import 'package:focus_lighthouse/features/settings/data/repository_impl/settings_repository_impl.dart';
@@ -8,11 +9,8 @@ import 'package:focus_lighthouse/features/settings/domain/entities/settings_enti
 import 'package:focus_lighthouse/features/settings/domain/repository/settings_repository.dart';
 import 'package:focus_lighthouse/features/settings/domain/usecases/settings_use_case.dart';
 
-final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
-  throw UnimplementedError(
-    'sharedPreferencesProvider must be overridden in main.dart',
-  );
-});
+export 'package:focus_lighthouse/core/storage/account_preferences.dart'
+    show sharedPreferencesProvider;
 
 final settingsRepositoryProvider = Provider<SettingsRepository>((ref) {
   final prefs = ref.watch(sharedPreferencesProvider);
@@ -25,52 +23,77 @@ final settingsUseCaseProvider = Provider<SettingsUseCase>((ref) {
 });
 
 class SettingsNotifier extends AsyncNotifier<SettingsEntity> {
+  Future<void> _pending = Future.value();
+  int _version = 0;
+
   @override
   Future<SettingsEntity> build() async {
-    final useCase = ref.read(settingsUseCaseProvider);
+    final version = ++_version;
+    ref.onDispose(() => _version++);
+    final useCase = ref.watch(settingsUseCaseProvider);
+    await _pending;
     final settings = await useCase.getSettings();
-    _pushToBridge(settings);
+    if (version == _version) _pushToBridge(settings);
     return settings;
   }
 
-  Future<void> _update(
-    SettingsEntity Function(SettingsEntity) transform,
-  ) async {
-    final useCase = ref.read(settingsUseCaseProvider);
-    final current = state.requireValue;
-    final updated = transform(current);
-    await useCase.saveSettings(updated);
-    // Re-read persisted state to merge concurrent _update calls (TOCTOU fix).
-    // SharedPreferences serializes the whole entity as JSON, so without this
-    // re-read the last writer would silently overwrite prior changes.
-    final fresh = await useCase.getSettings();
-    _pushToBridge(fresh);
-    state = AsyncData(fresh);
+  // All settings share one JSON value. Transform the last successful write
+  // only when the preceding write has finished, including on slow storage.
+  Future<void> _update(SettingsEntity Function(SettingsEntity) transform) {
+    final version = _version;
+    return _pending = _pending.then((_) async {
+      if (version != _version) return;
+      try {
+        final useCase = ref.read(settingsUseCaseProvider);
+        final current = state.hasError
+            ? await useCase.getSettings()
+            : state.valueOrNull ?? await future;
+        if (version != _version) return;
+        final updated = transform(current);
+        await useCase.saveSettings(updated);
+        if (version != _version) return;
+        _pushToBridge(updated);
+        state = AsyncData(updated);
+        if (current.notificationsEnabled && !updated.notificationsEnabled) {
+          final scheduler = ref.read(reminderSchedulerProvider);
+          await Future.wait([
+            bestEffort('Cancel streak warning', scheduler.cancelStreakWarning),
+            bestEffort('Cancel daily reminder', scheduler.cancelDailyReminder),
+          ]);
+        }
+      } catch (error, trace) {
+        if (version == _version) state = AsyncError(error, trace);
+      }
+    });
   }
 
   /// Syncs settings into the core bridge so other features can read
   /// them without importing settings feature code (H2/H3 fix).
   void _pushToBridge(SettingsEntity s) {
-    ref.read(settingsBridgeProvider.notifier).pushFromSettings(
-      focusPresetMinutes: s.focusPresetMinutes,
-      hapticEnabled: s.hapticEnabled,
-      hasCompletedOnboarding: s.hasCompletedOnboarding,
-    );
+    ref
+        .read(settingsBridgeProvider.notifier)
+        .pushFromSettings(
+          focusPresetMinutes: s.focusPresetMinutes,
+          hapticEnabled: s.hapticEnabled,
+          soundEnabled: s.soundEnabled,
+          notificationsEnabled: s.notificationsEnabled,
+          hasCompletedOnboarding: s.hasCompletedOnboarding,
+        );
   }
 
   Future<void> setThemeMode(ThemeMode mode) =>
       _update((s) => s.copyWith(themeMode: mode));
 
-  Future<void> setFocusPreset(int minutes) =>
-      _update((s) => s.copyWith(focusPresetMinutes: minutes));
+  Future<void> setFocusPreset(int minutes) => _update(
+    (s) => s.copyWith(
+      focusPresetMinutes: SettingsEntity.focusPresets.contains(minutes)
+          ? minutes
+          : 45,
+    ),
+  );
 
-  Future<void> setNotificationsEnabled(bool v) async {
-    await _update((s) => s.copyWith(notificationsEnabled: v));
-    if (!v) {
-      final scheduler = ref.read(reminderSchedulerProvider);
-      await scheduler.cancelStreakWarning();
-    }
-  }
+  Future<void> setNotificationsEnabled(bool v) =>
+      _update((s) => s.copyWith(notificationsEnabled: v));
 
   Future<void> setSoundEnabled(bool v) =>
       _update((s) => s.copyWith(soundEnabled: v));
@@ -85,6 +108,7 @@ class SettingsNotifier extends AsyncNotifier<SettingsEntity> {
       _update((s) => s.copyWith(hasCompletedOnboarding: true));
 }
 
-final settingsProvider = AsyncNotifierProvider<SettingsNotifier, SettingsEntity>(
-  SettingsNotifier.new,
-);
+final settingsProvider =
+    AsyncNotifierProvider<SettingsNotifier, SettingsEntity>(
+      SettingsNotifier.new,
+    );

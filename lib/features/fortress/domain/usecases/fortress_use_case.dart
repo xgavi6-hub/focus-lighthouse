@@ -46,8 +46,18 @@ class FortressUseCase {
     return _repository.startSession(userId: userId, session: session);
   }
 
-  Future<void> endSession({required String userId}) {
-    return _repository.endSession(userId: userId);
+  Future<void> endSession({
+    required String userId,
+    required FortressSessionEntity session,
+  }) {
+    return _repository.endSession(userId: userId, session: session);
+  }
+
+  Future<void> heartbeat({
+    required String userId,
+    required FortressSessionEntity session,
+  }) {
+    return _repository.heartbeat(userId: userId, session: session);
   }
 
   // ── Emergency unlock ──

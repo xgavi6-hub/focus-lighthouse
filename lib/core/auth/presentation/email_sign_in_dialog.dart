@@ -1,3 +1,4 @@
+import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:focus_lighthouse/core/auth/auth_provider.dart';
@@ -57,8 +58,8 @@ class _EmailSignInPageState extends ConsumerState<EmailSignInPage> {
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        final message = e.toString();
-        if (message.contains('email-already-in-use')) {
+        final code = e is AuthException ? e.code : null;
+        if (code == 'email_exists' || code == 'user_already_exists') {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(loc.emailAlreadyRegistered),
@@ -66,15 +67,13 @@ class _EmailSignInPageState extends ConsumerState<EmailSignInPage> {
             ),
           );
           setState(() => _isSignUp = false);
-        } else if (message.contains('user-not-found') ||
-            message.contains('invalid-credential') ||
-            message.contains('wrong-password')) {
+        } else if (code == 'invalid_credentials' || code == 'user_not_found') {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(loc.invalidEmailOrPassword)),
           );
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('${_isSignUp ? loc.signUpFailedPrefix : loc.signInFailedPrefix}$e')),
+            SnackBar(content: Text(_isSignUp ? loc.signUpFailed : loc.signInFailed)),
           );
         }
       }

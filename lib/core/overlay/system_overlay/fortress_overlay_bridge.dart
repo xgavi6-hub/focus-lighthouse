@@ -1,5 +1,6 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
+
+import 'package:focus_lighthouse/core/services/diagnostics.dart';
 
 /// Bidirectional bridge between main Flutter engine and fortress
 /// system overlay (separate Flutter engine).
@@ -22,13 +23,12 @@ class FortressOverlayBridge {
         overlayContent: 'Focus session in progress',
       );
       _isActive = true;
-      FlutterOverlayWindow.shareData(
+      await FlutterOverlayWindow.shareData(
         'type=init&endTimestamp=${endTimestamp.toIso8601String()}&taskTitle=$taskTitle',
       );
-      debugPrint('[fortress] SYSTEM OVERLAY started');
       return true;
     } catch (e) {
-      debugPrint('[fortress] showOverlay failed: $e');
+      reportFailure('Show system overlay', e);
       return false;
     }
   }
@@ -38,9 +38,10 @@ class FortressOverlayBridge {
     if (!_isActive) return;
     try {
       await FlutterOverlayWindow.closeOverlay();
-    } catch (_) {}
+    } catch (error) {
+      reportFailure('Close system overlay', error);
+    }
     _isActive = false;
-    debugPrint('[fortress] SYSTEM OVERLAY stopped');
   }
 
   bool get isActive => _isActive;

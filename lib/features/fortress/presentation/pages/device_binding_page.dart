@@ -1,3 +1,5 @@
+import 'package:focus_lighthouse/core/localization/app_localizations.dart';
+import 'package:focus_lighthouse/shared/widgets/app_error_widget.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:focus_lighthouse/features/fortress/domain/entities/device_binding_entity.dart';
@@ -70,7 +72,8 @@ class _DeviceBindingPageState extends ConsumerState<DeviceBindingPage> {
 
     final fortress = fortressAsync.valueOrNull;
     final devices = fortress?.boundDevices ?? [];
-    final isConnected = connectionAsync.valueOrNull ?? false;
+    final isConnected = (connectionAsync.valueOrNull ?? false) &&
+        (fortress?.isSynced ?? false);
 
     return Scaffold(
       appBar: AppBar(
@@ -79,7 +82,11 @@ class _DeviceBindingPageState extends ConsumerState<DeviceBindingPage> {
       ),
       body: fortressAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(child: Text('Error: $error')),
+        error: (error, _) => AppErrorWidget(
+          error: error,
+          loc: ref.watch(appLocalizationsProvider),
+          onRetry: () => ref.invalidate(fortressProvider),
+        ),
         data: (_) {
           return ListView(
             padding: const EdgeInsets.all(16),

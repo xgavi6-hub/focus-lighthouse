@@ -5,7 +5,7 @@ import 'package:focus_lighthouse/core/services/ai/ai_streaming_response.dart';
 
 /// Abstract interface for the Lighthouse AI service.
 ///
-/// Implementations may be mock (rule-based), real (DeepSeek API),
+/// Implementations may be mock (rule-based), OpenAI-compatible,
 /// or any other provider. The feature layer depends only on this
 /// interface, never on a concrete implementation.
 abstract class AiService {
@@ -71,6 +71,13 @@ class AiAnalysisInput {
     required this.rangeEnd,
     this.language,
   });
+
+  // Cancelled attempts are removed from local history. Completed sessions
+  // provide a count, total and average but no denominator for a success rate.
+  int get completedCount => recentSessions.where((s) => s.completed).length;
+  int get totalMinutes => recentSessions.where((s) => s.completed)
+      .fold<int>(0, (sum, s) => sum + s.durationMinutes);
+  double get averageMinutes => completedCount == 0 ? 0 : totalMinutes / completedCount;
 }
 
 /// Lightweight focus session summary for AI analysis.
@@ -117,7 +124,7 @@ class AiInsightsInput {
 /// Detected behavioral patterns from session analysis.
 ///
 /// Computed locally from session data (mock) or extracted from
-/// AI response (DeepSeek). No new abstraction — just structured
+/// AI response. No new abstraction — just structured
 /// observations grounded in real data.
 class BehaviorSignals {
   /// "morning", "afternoon", "evening", "night", or null if unclear.
@@ -157,13 +164,15 @@ class BehaviorSignals {
 /// Structured analysis result from the AI service.
 class AiAnalysisResult {
   /// Overall productivity score (0–100).
-  final int productivityScore;
+  final int? productivityScore;
 
   /// Hours of the day when the user is most productive (0–23).
   final List<int> peakHours;
 
-  /// Average session completion rate (0.0–1.0).
-  final double completionRate;
+  final int completedCount;
+
+  /// Only available when the input also records unsuccessful attempts.
+  final double? completionRate;
 
   /// Total minutes focused in the analysis period.
   final int totalFocusMinutes;
@@ -186,7 +195,8 @@ class AiAnalysisResult {
   const AiAnalysisResult({
     required this.productivityScore,
     required this.peakHours,
-    required this.completionRate,
+    required this.completedCount,
+    this.completionRate,
     required this.totalFocusMinutes,
     required this.averageSessionMinutes,
     required this.summary,

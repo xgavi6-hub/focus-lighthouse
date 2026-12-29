@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:focus_lighthouse/core/services/diagnostics.dart';
 import 'package:focus_lighthouse/core/providers/fortress_bridge.dart';
 import 'package:focus_lighthouse/core/services/firebase/firebase_provider.dart';
 import 'package:focus_lighthouse/features/fortress/data/repository_impl/fortress_repository_impl.dart';
@@ -33,117 +34,90 @@ final currentDeviceNameProvider = StateProvider<String>((ref) {
 // ── Fortress state notifier ──
 
 class FortressNotifier extends AsyncNotifier<FortressState> {
-  StreamSubscription<FortressSessionEntity?>? _sessionSub;
-  StreamSubscription<List<DeviceBindingEntity>>? _deviceSub;
-
   @override
   Future<FortressState> build() async {
-    final useCase = ref.watch(fortressUseCaseProvider);
-    final userId = ref.watch(currentUserIdProvider);
+    final account = ref.watch(accountSessionProvider);
     final deviceId = ref.watch(currentDeviceIdProvider);
+    var current = FortressState(currentDeviceId: deviceId);
+    if (!account.active) return current;
+    final useCase = ref.watch(fortressUseCaseProvider);
+    final first = Completer<void>();
+    var disposed = false;
+    StreamSubscription<FortressSessionEntity?>? sessionSub;
+    StreamSubscription<List<DeviceBindingEntity>>? deviceSub;
 
-    _sessionSub?.cancel();
-    _deviceSub?.cancel();
+    // Register cleanup before waiting for the first server response.
+    ref.onDispose(() {
+      disposed = true;
+      sessionSub?.cancel();
+      deviceSub?.cancel();
+      if (!first.isCompleted) first.complete();
+    });
 
-    // ── Wait for first emission so initial state is correct ──
-    FortressSessionEntity? initialSession;
-    // ignore: avoid_print
-    print('[STREAM] FortressNotifier subscribing to watchActiveSession');
-    try {
-      final sessionStream = useCase.watchActiveSession(userId);
-      initialSession = await sessionStream.first;
-      // ignore: avoid_print
-      print('[FORTRESS INIT] first session: active=${initialSession?.isActive}');
-    } catch (e, st) {
-      // ignore: avoid_print
-      print('[STREAM FAIL] watchActiveSession initial fetch');
-      // ignore: avoid_print
-      print(e);
-      // ignore: avoid_print
-      print(st);
-    }
-
-    // Clear stale session from previous app kill
-    final sess = initialSession;
-    if (sess != null && sess.isActive && sess.startedByDeviceId != deviceId) {
-      try { await useCase.endSession(userId: userId); } catch (_) {}
-      initialSession = null;
-    }
-
-    final initialLock = FortressUseCase.computeLockStatus(
-      session: initialSession,
-      currentDeviceId: deviceId,
-      currentStatus: FortressLockStatus.idle,
-    );
-    state = AsyncData(FortressState(
-      currentDeviceId: deviceId,
-      lockStatus: initialLock,
-      remoteSession: initialSession,
-      isSynced: true,
-      lastSyncAt: DateTime.now(),
-    ));
-
-    // ── Listen for remote session changes ──
-    try {
-      _sessionSub = useCase.watchActiveSession(userId).listen((session) {
-        // ignore: avoid_print
-        print('[FORTRESS REALTIME] Session changed — active=${session?.isActive}');
-        final current = state.valueOrNull ??
-            FortressState(currentDeviceId: deviceId);
-        final lockStatus = FortressUseCase.computeLockStatus(
+    void receive(FortressSessionEntity? session) {
+      if (disposed || !account.active) return;
+      if (first.isCompleted) current = state.asData?.value ?? current;
+      current = current.copyWith(
+        remoteSession: session,
+        clearRemoteSession: session == null,
+        lockStatus: FortressUseCase.computeLockStatus(
           session: session,
           currentDeviceId: deviceId,
           currentStatus: current.lockStatus,
-        );
-        state = AsyncData(current.copyWith(
-          remoteSession: session,
-          lockStatus: lockStatus,
-          isSynced: true,
-          lastSyncAt: DateTime.now(),
-        ));
-        // Overlay show/hide handled by FortressOverlayController
-      });
-      // ignore: avoid_print
-      print('[STREAM OK] watchActiveSession');
-    } catch (e, st) {
-      // ignore: avoid_print
-      print('[STREAM FAIL] watchActiveSession listen');
-      // ignore: avoid_print
-      print(e);
-      // ignore: avoid_print
-      print(st);
+        ),
+        isSynced: true,
+        lastSyncAt: DateTime.now(),
+      );
+      if (!first.isCompleted) {
+        first.complete();
+      } else {
+        state = AsyncData(current);
+      }
     }
 
-    // ── Device list ──
+    void unavailable(Object error) {
+      if (disposed || !account.active) return;
+      current = (state.asData?.value ?? current).copyWith(isSynced: false);
+      if (!first.isCompleted) {
+        first.complete();
+      } else {
+        state = AsyncData(current);
+      }
+    }
+
     try {
-      _deviceSub = useCase.watchBoundDevices(userId).listen((devices) {
-        if (state is AsyncData) {
-          state = AsyncData(state.requireValue.copyWith(boundDevices: devices));
-        }
-      });
-    } catch (e) {
-      // ignore: avoid_print
-      print('[STREAM FAIL] watchBoundDevices');
+      sessionSub = useCase.watchActiveSession(account.userId).listen(
+        receive, onError: unavailable,
+        onDone: () {
+          if (!first.isCompleted) first.complete();
+        },
+      );
+    } catch (error) {
+      unavailable(error);
+    }
+    try {
+      deviceSub = useCase.watchBoundDevices(account.userId).listen((devices) {
+        if (disposed || !account.active) return;
+        current = (state.asData?.value ?? current).copyWith(boundDevices: devices);
+        if (first.isCompleted) state = AsyncData(current);
+      }, onError: (Object error) => reportFailure('Refresh bound devices', error));
+    } catch (error) {
+      reportFailure('Subscribe to bound devices', error);
     }
 
-    ref.onDispose(() {
-      _sessionSub?.cancel();
-      _deviceSub?.cancel();
-    });
-
+    await first.future;
+    if (disposed || !account.active) return current;
     ref.read(fortressBridgeProvider.notifier).register(
-      onFocusStarted: ({
-        required String taskId,
-        required int durationMinutes,
-      }) async {
-        await onFocusStarted(taskId: taskId, durationMinutes: durationMinutes);
+      onFocusStarted: ({required taskId, required durationMinutes}) async {
+        if (!disposed && account.active) {
+          await onFocusStarted(taskId: taskId, durationMinutes: durationMinutes);
+        }
       },
       onFocusEnded: () async {
-        await onFocusEnded();
+        if (!disposed && account.active) await onFocusEnded();
       },
     );
-
-    return state.requireValue;
+    return current;
   }
 
   // ── Session control (called by focus provider when starting/ending focus) ──
@@ -152,10 +126,10 @@ class FortressNotifier extends AsyncNotifier<FortressState> {
     required String taskId,
     required int durationMinutes,
   }) async {
-    // ignore: avoid_print
-    print('[FORTRESS] onFocusStarted called taskId=$taskId duration=$durationMinutes');
     final useCase = ref.read(fortressUseCaseProvider);
-    final userId = ref.read(currentUserIdProvider);
+    final account = ref.read(accountSessionProvider);
+    if (!account.active) return;
+    final userId = account.userId;
     final deviceId = ref.read(currentDeviceIdProvider);
 
     final session = FortressSessionEntity(
@@ -168,21 +142,23 @@ class FortressNotifier extends AsyncNotifier<FortressState> {
 
     try {
       await useCase.startSession(userId: userId, session: session);
-      // ignore: avoid_print
-      print('[FORTRESS] startSession SUCCESS — wrote to Supabase');
-    } catch (e, st) {
-      // ignore: avoid_print
-      print('[FORTRESS] startSession FAILED: $e');
-      // ignore: avoid_print
-      print(st);
+    } catch (error) {
+      reportFailure('Start remote lock', error);
     }
     // Overlay started by focus flow via fortressPlatformProvider
   }
 
   Future<void> onFocusEnded() async {
     final useCase = ref.read(fortressUseCaseProvider);
-    final userId = ref.read(currentUserIdProvider);
-    await useCase.endSession(userId: userId);
+    final account = ref.read(accountSessionProvider);
+    if (!account.active) return;
+    final userId = account.userId;
+    final session = state.asData?.value.remoteSession;
+    if (session == null || !session.isActive ||
+        session.startedByDeviceId != ref.read(currentDeviceIdProvider)) {
+      return;
+    }
+    await useCase.endSession(userId: userId, session: session);
     // Overlay stopped by controller or focus flow via fortressPlatformProvider
   }
 
@@ -193,7 +169,9 @@ class FortressNotifier extends AsyncNotifier<FortressState> {
     required String platform,
   }) async {
     final useCase = ref.read(fortressUseCaseProvider);
-    final userId = ref.read(currentUserIdProvider);
+    final account = ref.read(accountSessionProvider);
+    if (!account.active) return;
+    final userId = account.userId;
     final deviceId = ref.read(currentDeviceIdProvider);
 
     final device = DeviceBindingEntity(
@@ -208,7 +186,9 @@ class FortressNotifier extends AsyncNotifier<FortressState> {
 
   Future<void> unbindDevice({required String deviceId}) async {
     final useCase = ref.read(fortressUseCaseProvider);
-    final userId = ref.read(currentUserIdProvider);
+    final account = ref.read(accountSessionProvider);
+    if (!account.active) return;
+    final userId = account.userId;
 
     await useCase.unbindDevice(userId: userId, deviceId: deviceId);
   }
@@ -217,7 +197,9 @@ class FortressNotifier extends AsyncNotifier<FortressState> {
 
   Future<void> emergencyUnlock({required String reason}) async {
     final useCase = ref.read(fortressUseCaseProvider);
-    final userId = ref.read(currentUserIdProvider);
+    final account = ref.read(accountSessionProvider);
+    if (!account.active) return;
+    final userId = account.userId;
     final current = state.requireValue;
 
     // Request unlock from the locking device
@@ -229,6 +211,7 @@ class FortressNotifier extends AsyncNotifier<FortressState> {
       );
     }
 
+    if (!account.active) return;
     // Temporarily unlock locally (re-read to avoid TOCTOU)
     state = AsyncData(state.requireValue.copyWith(
       lockStatus: FortressLockStatus.emergencyUnlocked,
@@ -259,7 +242,7 @@ final fortressProvider =
 
 final isFortressLockedProvider = Provider<bool>((ref) {
   final fortress = ref.watch(fortressProvider);
-  return fortress.valueOrNull?.isLocked ?? false;
+  return fortress.asData?.value.isLocked ?? false;
 });
 
 final fortressConnectionStatusProvider = StreamProvider<bool>((ref) {
@@ -290,6 +273,7 @@ class FortressState {
     String? currentDeviceId,
     FortressLockStatus? lockStatus,
     FortressSessionEntity? remoteSession,
+    bool clearRemoteSession = false,
     List<DeviceBindingEntity>? boundDevices,
     bool? isSynced,
     DateTime? lastSyncAt,
@@ -297,7 +281,7 @@ class FortressState {
     return FortressState(
       currentDeviceId: currentDeviceId ?? this.currentDeviceId,
       lockStatus: lockStatus ?? this.lockStatus,
-      remoteSession: remoteSession ?? this.remoteSession,
+      remoteSession: clearRemoteSession ? null : remoteSession ?? this.remoteSession,
       boundDevices: boundDevices ?? this.boundDevices,
       isSynced: isSynced ?? this.isSynced,
       lastSyncAt: lastSyncAt ?? this.lastSyncAt,

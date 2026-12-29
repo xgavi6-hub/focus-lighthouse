@@ -1,7 +1,9 @@
+import 'package:clock/clock.dart';
+import 'package:focus_lighthouse/core/domain/focus_calendar.dart';
+import 'package:focus_lighthouse/core/storage/completed_sessions.dart';
 import 'package:isar_community/isar.dart';
 import 'package:focus_lighthouse/core/domain/entities/ai_planning_input.dart';
 import 'package:focus_lighthouse/core/services/ai/ai_service.dart';
-import 'package:focus_lighthouse/core/storage/focus_session_collection.dart';
 import 'package:focus_lighthouse/core/storage/isar_service.dart';
 import 'package:focus_lighthouse/core/storage/task_collection.dart';
 
@@ -19,12 +21,11 @@ class AiDataAccess {
   Isar get _isar => _isarService.isar;
 
   /// Fetch pending (incomplete) tasks for a user.
-  Future<List<PlanningTask>> getPendingTasks({
-    required String userId,
-  }) async {
+  Future<List<PlanningTask>> getPendingTasks({required String userId}) async {
     final tasks = await _isar.taskCollections
         .filter()
         .userIdEqualTo(userId)
+        .deletedAtIsNull()
         .findAll();
 
     final pending = tasks.where((t) => !t.isCompleted).toList();
@@ -47,100 +48,44 @@ class AiDataAccess {
     required DateTime rangeStart,
     required DateTime rangeEnd,
   }) async {
-    final sessions = await _isar.focusSessionCollections
-        .filter()
-        .userIdEqualTo(userId)
-        .findAll();
-
-    return sessions
-        .where((s) {
-          final startedAt = s.startedAt;
-          if (startedAt == null) return false;
-          return startedAt.isAfter(rangeStart) && startedAt.isBefore(rangeEnd);
-        })
-        .map((s) {
-          return FocusSessionSummary(
-            durationMinutes: s.durationMinutes,
-            actualDurationMinutes: s.completedAt != null && s.startedAt != null
-                ? s.completedAt!.difference(s.startedAt!).inMinutes
-                : null,
-            completed: s.completedAt != null,
-            startedAt: s.startedAt!,
-            completedAt: s.completedAt,
-            taskId: s.taskId,
-          );
-        })
-        .toList();
+    final sessions = await completedSessions(
+      _isarService,
+      userId: userId,
+      through: clock.now(),
+      from: rangeStart,
+      until: rangeEnd,
+    );
+    return sessions.map((s) {
+      // A completed timer earns its configured minutes. Wall time may include
+      // long pauses and older synced sessions may have no start timestamp.
+      final duration = Duration(minutes: s.durationMinutes);
+      return FocusSessionSummary(
+        durationMinutes: s.durationMinutes,
+        actualDurationMinutes: s.durationMinutes,
+        completed: true,
+        startedAt: s.startedAt ?? s.completedAt!.subtract(duration),
+        completedAt: s.completedAt,
+        taskId: s.taskId,
+      );
+    }).toList();
   }
 
-  /// Get total number of completed focus sessions for a user.
-  Future<int> getTotalCompletedSessions({
-    required String userId,
-  }) async {
-    final sessions = await _isar.focusSessionCollections
-        .filter()
-        .userIdEqualTo(userId)
-        .findAll();
-    return sessions.where((s) => s.completedAt != null).length;
-  }
+  Future<int> getTotalCompletedSessions({required String userId}) async =>
+      (await completedSessions(
+        _isarService,
+        userId: userId,
+        through: clock.now(),
+      )).length;
 
-  /// Calculate current and best streaks for a user.
   Future<({int currentStreak, int bestStreak})> getStreaks({
     required String userId,
   }) async {
-    final sessions = await _isar.focusSessionCollections
-        .filter()
-        .userIdEqualTo(userId)
-        .findAll();
-
-    final completedSessions =
-        sessions.where((s) => s.completedAt != null).toList();
-
-    if (completedSessions.isEmpty) {
-      return (currentStreak: 0, bestStreak: 0);
-    }
-
-    // Collect all unique dates where a session was completed
-    final completedDates = <DateTime>{};
-    for (final s in completedSessions) {
-      final completedAt = s.completedAt;
-      if (completedAt != null) {
-        completedDates
-            .add(DateTime(completedAt.year, completedAt.month, completedAt.day));
-      }
-    }
-
-    final sortedDates = completedDates.toList()..sort();
-    if (sortedDates.isEmpty) {
-      return (currentStreak: 0, bestStreak: 0);
-    }
-
-    // Compute streaks
-    int currentStreak = 1;
-    int bestStreak = 1;
-    int runningStreak = 1;
-
-    for (int i = 1; i < sortedDates.length; i++) {
-      final diff = sortedDates[i].difference(sortedDates[i - 1]).inDays;
-      if (diff == 1) {
-        runningStreak++;
-        if (runningStreak > bestStreak) bestStreak = runningStreak;
-      } else if (diff > 1) {
-        runningStreak = 1;
-      }
-    }
-
-    // Current streak: check if the last session was today or yesterday
-    final lastDate = sortedDates.last;
-    final today = DateTime.now();
-    final todayDate = DateTime(today.year, today.month, today.day);
-    final diffDays = todayDate.difference(lastDate).inDays;
-    if (diffDays <= 1) {
-      currentStreak = runningStreak;
-    } else {
-      currentStreak = 0;
-    }
-
-    return (currentStreak: currentStreak, bestStreak: bestStreak);
+    final now = clock.now();
+    final sessions = await completedSessions(
+      _isarService,
+      userId: userId,
+      through: now,
+    );
+    return focusStreaks(sessions.map((s) => s.completedAt!), today: now);
   }
 }

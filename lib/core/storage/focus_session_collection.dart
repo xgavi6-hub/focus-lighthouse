@@ -14,7 +14,10 @@ class FocusSessionCollection {
     this.timerStatus = TimerStatus.idle,
     this.startedAt,
     this.pausedAt,
+    this.checkpointAt,
     this.completedAt,
+    this.isFocusSession,
+    this.pendingSync = false,
     required this.userId,
   });
 
@@ -36,7 +39,15 @@ class FocusSessionCollection {
 
   DateTime? pausedAt;
 
+  /// Local capture time for [remainingSeconds]. Null on legacy rows which
+  /// cannot be distinguished from sessions abandoned before this migration.
+  DateTime? checkpointAt;
+
   DateTime? completedAt;
+
+  bool? isFocusSession;
+
+  late bool pendingSync;
 
   @Index()
   late String userId;

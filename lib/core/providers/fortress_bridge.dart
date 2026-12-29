@@ -1,3 +1,4 @@
+import 'package:focus_lighthouse/shared/providers/current_user_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Bridge so focus feature can notify fortress without importing it.
@@ -21,6 +22,7 @@ class FortressBridge {
 class FortressBridgeNotifier extends Notifier<FortressBridge> {
   @override
   FortressBridge build() {
+    ref.watch(accountSessionProvider);
     return FortressBridge(
       onFocusStarted: ({required taskId, required durationMinutes}) async {},
       onFocusEnded: () async {},

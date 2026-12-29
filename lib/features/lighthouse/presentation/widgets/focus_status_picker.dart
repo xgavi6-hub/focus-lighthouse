@@ -118,7 +118,7 @@ class _FocusStatusPickerContentState extends State<_FocusStatusPickerContent>
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 24),
               itemCount: FocusStatus.all.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 16),
+              separatorBuilder: (_, _) => const SizedBox(width: 16),
               itemBuilder: (context, index) {
                 final status = FocusStatus.all[index];
                 final isSelected = status.id == widget.current.id;

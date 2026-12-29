@@ -24,6 +24,11 @@ final hapticEnabledProvider = Provider<bool>((ref) {
   return bridge.hapticEnabled;
 });
 
+final notificationsEnabledProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(settingsBridgeProvider.select((s) => s.notificationsEnabled)),
+);
+
 /// Whether the user has completed onboarding.
 final hasCompletedOnboardingProvider = Provider<bool>((ref) {
   final bridge = ref.watch(settingsBridgeProvider);
@@ -37,11 +42,15 @@ final hasCompletedOnboardingProvider = Provider<bool>((ref) {
 class SettingsBridge {
   final int focusPresetMinutes;
   final bool hapticEnabled;
+  final bool notificationsEnabled;
+  final bool soundEnabled;
   final bool hasCompletedOnboarding;
 
   const SettingsBridge({
     this.focusPresetMinutes = 45,
     this.hapticEnabled = true,
+    this.notificationsEnabled = true,
+    this.soundEnabled = true,
     this.hasCompletedOnboarding = false,
   });
 }
@@ -54,12 +63,15 @@ class SettingsBridgeNotifier extends Notifier<SettingsBridge> {
   void pushFromSettings({
     int? focusPresetMinutes,
     bool? hapticEnabled,
+    bool? notificationsEnabled,
+    bool? soundEnabled,
     bool? hasCompletedOnboarding,
   }) {
     state = SettingsBridge(
-      focusPresetMinutes:
-          focusPresetMinutes ?? state.focusPresetMinutes,
+      focusPresetMinutes: focusPresetMinutes ?? state.focusPresetMinutes,
       hapticEnabled: hapticEnabled ?? state.hapticEnabled,
+      notificationsEnabled: notificationsEnabled ?? state.notificationsEnabled,
+      soundEnabled: soundEnabled ?? state.soundEnabled,
       hasCompletedOnboarding:
           hasCompletedOnboarding ?? state.hasCompletedOnboarding,
     );
@@ -68,5 +80,5 @@ class SettingsBridgeNotifier extends Notifier<SettingsBridge> {
 
 final settingsBridgeProvider =
     NotifierProvider<SettingsBridgeNotifier, SettingsBridge>(
-  SettingsBridgeNotifier.new,
-);
+      SettingsBridgeNotifier.new,
+    );

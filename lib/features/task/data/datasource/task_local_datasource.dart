@@ -33,6 +33,13 @@ class TaskLocalDatasource implements TaskDatasource {
   }
 
   @override
+  Future<void> updateCompletion({required String id, bool? completed}) async {
+    final task = _store[id];
+    if (task == null || task.isCompleted == completed) return;
+    _store[id] = task.copyWith(isCompleted: completed ?? !task.isCompleted);
+  }
+
+  @override
   Future<void> deleteTask({required String id}) async {
     _store.remove(id);
   }

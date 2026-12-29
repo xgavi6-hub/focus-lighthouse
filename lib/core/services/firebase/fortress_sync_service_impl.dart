@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:clock/clock.dart';
+import 'package:focus_lighthouse/core/services/diagnostics.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:focus_lighthouse/core/domain/entities/device_binding_entity.dart';
@@ -11,11 +13,12 @@ class FortressSyncServiceImpl implements FortressSyncService {
       StreamController<bool>.broadcast();
 
   static const _tableDevices = 'device_bindings';
+  bool _supportsTimerState = true;
   static const _tableSessions = 'fortress_sessions';
   static const _tableUnlocks = 'emergency_unlocks';
 
   FortressSyncServiceImpl({SupabaseClient? client})
-      : _client = client ?? Supabase.instance.client;
+    : _client = client ?? Supabase.instance.client;
 
   @override
   Future<void> initialize() async {
@@ -25,57 +28,98 @@ class FortressSyncServiceImpl implements FortressSyncService {
   @override
   Stream<bool> get connectionStatus => _connectionController.stream;
 
-  @override
-  Stream<List<DeviceBindingEntity>> watchBoundDevices(String userId) {
-    final controller = StreamController<List<DeviceBindingEntity>>.broadcast();
+  // A failed request is not an empty device list or an unlock. Report the
+  // error separately and keep listening for a successful refresh.
+  Stream<T> _watch<T>({
+    required String userId,
+    required String table,
+    required String name,
+    required Future<T> Function(String) fetch,
+    bool poll = false,
+  }) {
+    final controller = StreamController<T>.broadcast();
+    var revision = 0;
 
-    // Fetch initial data
-    _fetchDevices(userId).then((devices) {
-      if (!controller.isClosed) controller.add(devices);
-    });
+    Future<void> refresh() async {
+      if (!controller.hasListener) return;
+      final request = ++revision;
+      try {
+        final value = await fetch(userId).timeout(const Duration(seconds: 12));
+        if (controller.hasListener && request == revision) {
+          controller.add(value);
+        }
+      } catch (error, stack) {
+        if (controller.hasListener && request == revision) {
+          controller.addError(error, stack);
+        }
+      }
+    }
 
-    // Subscribe to realtime changes — only ONE onPostgresChanges call
-    final channel = _client
-        .channel('devices-$userId')
-        .onPostgresChanges(
-          event: PostgresChangeEvent.all,
-          schema: 'public',
-          table: _tableDevices,
-          filter: PostgresChangeFilter(
-            type: PostgresChangeFilterType.eq,
-            column: 'user_id',
-            value: userId,
-          ),
-          callback: (_) async {
-            final devices = await _fetchDevices(userId);
-            if (!controller.isClosed) controller.add(devices);
-          },
-        )
-        .subscribe();
-
-    controller.onCancel = () => channel.unsubscribe();
-
+    Timer? timer;
+    RealtimeChannel? channel;
+    controller.onListen = () {
+      unawaited(refresh());
+      if (poll) {
+        timer = Timer.periodic(const Duration(seconds: 15), (_) => refresh());
+      }
+      try {
+        channel = _client
+            .channel('$name-$userId')
+            .onPostgresChanges(
+              event: PostgresChangeEvent.all,
+              schema: 'public',
+              table: table,
+              filter: PostgresChangeFilter(
+                type: PostgresChangeFilterType.eq,
+                column: 'user_id',
+                value: userId,
+              ),
+              callback: (_) => refresh(),
+            )
+            .subscribe();
+      } catch (error) {
+        reportFailure('Subscribe to fortress changes', error);
+      }
+    };
+    controller.onCancel = () {
+      ++revision;
+      timer?.cancel();
+      final active = channel;
+      if (active != null) {
+        unawaited(
+          bestEffort('Unsubscribe from fortress changes', () async {
+            await _client.removeChannel(active);
+          }),
+        );
+      }
+    };
     return controller.stream;
   }
 
+  @override
+  Stream<List<DeviceBindingEntity>> watchBoundDevices(String userId) => _watch(
+    userId: userId,
+    table: _tableDevices,
+    name: 'devices',
+    fetch: _fetchDevices,
+  );
+
   Future<List<DeviceBindingEntity>> _fetchDevices(String userId) async {
-    try {
-      final data = await _client
-          .from(_tableDevices)
-          .select()
-          .eq('user_id', userId);
-      return data.map((row) {
-        return DeviceBindingEntity(
-          deviceId: row['device_id']?.toString() ?? '',
-          deviceName: row['device_name']?.toString() ?? 'Unknown',
-          platform: row['platform']?.toString() ?? 'unknown',
-          addedAt: DateTime.tryParse(row['added_at']?.toString() ?? '') ?? DateTime.now(),
-          isActive: row['is_active'] as bool? ?? true,
-        );
-      }).toList();
-    } catch (_) {
-      return [];
-    }
+    final data = await _client
+        .from(_tableDevices)
+        .select()
+        .eq('user_id', userId);
+    return data.map((row) {
+      return DeviceBindingEntity(
+        deviceId: row['device_id']?.toString() ?? '',
+        deviceName: row['device_name']?.toString() ?? 'Unknown',
+        platform: row['platform']?.toString() ?? 'unknown',
+        addedAt:
+            DateTime.tryParse(row['added_at']?.toString() ?? '') ??
+            DateTime.now(),
+        isActive: row['is_active'] as bool? ?? true,
+      );
+    }).toList();
   }
 
   @override
@@ -114,10 +158,10 @@ class FortressSyncServiceImpl implements FortressSyncService {
       'user_id': userId,
       'is_active': true,
       'started_by_device_id': session.startedByDeviceId,
-      'started_at': session.startedAt?.toIso8601String(),
+      'started_at': session.startedAt?.toUtc().toIso8601String(),
       'task_id': session.taskId,
       'duration_minutes': session.durationMinutes,
-      'heartbeat_at': DateTime.now().toUtc().toIso8601String(),
+      'heartbeat_at': clock.now().toUtc().toIso8601String(),
     }, onConflict: 'user_id');
   }
 
@@ -126,101 +170,123 @@ class FortressSyncServiceImpl implements FortressSyncService {
     return _fetchSession(userId);
   }
 
-  @override
-  Future<void> endSession({required String userId}) async {
-    await _client.from(_tableSessions).upsert({
-      'user_id': userId,
-      'is_active': false,
-      'started_by_device_id': null,
-      'started_at': null,
-      'task_id': null,
-      'duration_minutes': null,
-    }, onConflict: 'user_id');
+  Future<void> _updateLock(
+    String userId,
+    FortressSessionEntity session,
+    Map<String, dynamic> patch,
+  ) async {
+    final device = session.startedByDeviceId;
+    final start = session.startedAt;
+    if (userId.isEmpty || device == null || device.isEmpty || start == null) {
+      throw StateError('Incomplete fortress session identity');
+    }
+    await _client
+        .from(_tableSessions)
+        .update(patch)
+        .eq('user_id', userId)
+        .eq('is_active', true)
+        .eq('started_by_device_id', device)
+        .eq('started_at', start.toUtc().toIso8601String());
   }
 
   @override
-  Stream<FortressSessionEntity?> watchActiveSession(String userId) {
-    final controller = StreamController<FortressSessionEntity?>.broadcast();
+  Future<void> endSession({
+    required String userId,
+    required FortressSessionEntity session,
+  }) => _updateLock(userId, session, {
+    'is_active': false,
+    'started_by_device_id': null,
+    'started_at': null,
+    'task_id': null,
+    'duration_minutes': null,
+    'heartbeat_at': null,
+  });
 
-    _fetchSession(userId).then((session) {
-      if (!controller.isClosed) controller.add(session);
-    });
-
-    final channel = _client
-        .channel('sessions-$userId')
-        .onPostgresChanges(
-          event: PostgresChangeEvent.all,
-          schema: 'public',
-          table: _tableSessions,
-          filter: PostgresChangeFilter(
-            type: PostgresChangeFilterType.eq,
-            column: 'user_id',
-            value: userId,
-          ),
-          callback: (_) async {
-            final session = await _fetchSession(userId);
-            if (!controller.isClosed) controller.add(session);
-          },
-        )
-        .subscribe();
-
-    // Poll every 15s to detect heartbeat timeout (app killed / no Realtime push)
-    final pollTimer = Timer.periodic(const Duration(seconds: 15), (_) async {
-      if (controller.isClosed) return;
-      final session = await _fetchSession(userId);
-      if (!controller.isClosed) controller.add(session);
-    });
-
-    controller.onCancel = () {
-      pollTimer.cancel();
-      channel.unsubscribe();
+  @override
+  Future<void> heartbeat({
+    required String userId,
+    required FortressSessionEntity session,
+  }) async {
+    final sample = session.timerSample;
+    final patch = <String, dynamic>{
+      'heartbeat_at': clock.now().toUtc().toIso8601String(),
+      if (sample != null && _supportsTimerState)
+        'timer_state': {
+          'lock_id': session.lockId,
+          'sampled_at': sample.sampledAt.toUtc().toIso8601String(),
+          'remaining_seconds': sample.remainingSeconds,
+          'paused': sample.paused,
+        },
     };
-
-    return controller.stream;
+    try {
+      await _updateLock(userId, session, patch);
+    } on PostgrestException catch (error) {
+      // Older deployments can still receive normal heartbeats until migrated.
+      if (!patch.containsKey('timer_state') ||
+          (error.code != 'PGRST204' && error.code != '42703') ||
+          !error.message.contains('timer_state')) {
+        rethrow;
+      }
+      _supportsTimerState = false;
+      reportFailure('Fortress timer migration pending', error);
+      patch.remove('timer_state');
+      await _updateLock(userId, session, patch);
+    }
   }
+
+  @override
+  Stream<FortressSessionEntity?> watchActiveSession(String userId) => _watch(
+    userId: userId,
+    table: _tableSessions,
+    name: 'sessions',
+    fetch: _fetchSession,
+    poll: true,
+  );
 
   Future<FortressSessionEntity?> _fetchSession(String userId) async {
-    try {
-      final data = await _client
-          .from(_tableSessions)
-          .select()
-          .eq('user_id', userId)
-          .maybeSingle();
+    final data = await _client
+        .from(_tableSessions)
+        .select()
+        .eq('user_id', userId)
+        .maybeSingle();
 
-      if (data == null) return null;
+    if (data == null) return null;
 
-      final isActive = data['is_active'] as bool? ?? false;
-      if (isActive) {
-        final hbStr = data['heartbeat_at']?.toString();
-        final hbAt = hbStr != null ? DateTime.tryParse(hbStr) : null;
-        if (hbAt != null) {
-          // Heartbeat stale > 45s → treat as inactive (app killed / crashed)
-          if (DateTime.now().toUtc().difference(hbAt).inSeconds > 30) {
-            return null;
-          }
-        } else {
-          // No heartbeat yet — fallback: check started_at + duration
-          final startedStr = data['started_at']?.toString();
-          final startedAt = startedStr != null ? DateTime.tryParse(startedStr) : null;
-          final durationMins = data['duration_minutes'] as int? ?? 0;
-          if (startedAt != null && durationMins > 0) {
-            if (DateTime.now().difference(startedAt).inMinutes > durationMins + 1) {
-              return null;
-            }
-          }
-        }
-      }
-
-      return FortressSessionEntity(
-        isActive: isActive,
-        startedByDeviceId: data['started_by_device_id']?.toString(),
-        startedAt: DateTime.tryParse(data['started_at']?.toString() ?? ''),
-        taskId: data['task_id']?.toString(),
-        durationMinutes: data['duration_minutes'] as int?,
-      );
-    } catch (_) {
+    var session = FortressSessionEntity(
+      isActive: data['is_active'] as bool? ?? false,
+      startedByDeviceId: data['started_by_device_id']?.toString(),
+      startedAt: DateTime.tryParse(data['started_at']?.toString() ?? ''),
+      taskId: data['task_id']?.toString(),
+      durationMinutes: data['duration_minutes'] as int?,
+    );
+    if (!session.isActive) return session;
+    final now = clock.now();
+    if (session.lockId == null) return null;
+    final heartbeat = DateTime.tryParse(data['heartbeat_at']?.toString() ?? '');
+    if (heartbeat != null && now.difference(heartbeat).inSeconds >= 30) {
       return null;
     }
+    // A legacy writer can reuse the row without clearing its predecessor's
+    // snapshot. Only accept a sample tagged with this lock's exact identity.
+    final snapshot = data['timer_state'];
+    if (snapshot is Map && snapshot['lock_id'] == session.lockId) {
+      final at = DateTime.tryParse(snapshot['sampled_at']?.toString() ?? '');
+      final seconds = snapshot['remaining_seconds'];
+      final paused = snapshot['paused'];
+      if (at == null ||
+          heartbeat == null ||
+          seconds is! int ||
+          paused is! bool ||
+          at.isBefore(session.startedAt!) ||
+          at.isAfter(heartbeat)) {
+        return null;
+      }
+      session = session.copyWith(
+        timerSample: (sampledAt: at, remainingSeconds: seconds, paused: paused),
+      );
+    }
+    if (session.remainingAt(now) == 0) return null;
+    return session.copyWith(lastSyncAt: heartbeat);
   }
 
   @override
@@ -256,19 +322,24 @@ class FortressSyncServiceImpl implements FortressSyncService {
           callback: (payload) {
             final record = payload.newRecord;
             if (!controller.isClosed) {
-              controller.add(EmergencyUnlockRequest(
-                fromDeviceId: record['from_device_id']?.toString() ?? 'unknown',
-                reason: record['reason']?.toString() ?? '',
-                requestedAt: DateTime.tryParse(
-                        record['requested_at']?.toString() ?? '') ??
-                    DateTime.now(),
-              ));
+              controller.add(
+                EmergencyUnlockRequest(
+                  fromDeviceId:
+                      record['from_device_id']?.toString() ?? 'unknown',
+                  reason: record['reason']?.toString() ?? '',
+                  requestedAt:
+                      DateTime.tryParse(
+                        record['requested_at']?.toString() ?? '',
+                      ) ??
+                      DateTime.now(),
+                ),
+              );
             }
           },
         )
         .subscribe();
 
-    controller.onCancel = () => channel.unsubscribe();
+    controller.onCancel = () => _client.removeChannel(channel);
 
     return controller.stream;
   }

@@ -6,5 +6,5 @@ abstract class TaskRepository {
   Future<void> createTask({required TaskEntity task});
   Future<void> updateTask({required TaskEntity task});
   Future<void> deleteTask({required String id});
-  Future<void> toggleTaskCompletion({required String id});
+  Future<void> updateCompletion({required String id, bool? completed});
 }

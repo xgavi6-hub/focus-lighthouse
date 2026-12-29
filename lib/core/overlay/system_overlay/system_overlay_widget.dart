@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
+import 'package:focus_lighthouse/core/services/countdown_clock.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 class SystemOverlayApp extends StatefulWidget {
   /// Called when the countdown timer reaches zero (natural expiration).
@@ -13,14 +14,22 @@ class SystemOverlayApp extends StatefulWidget {
   /// Called when the user enters the correct exit password.
   /// Should end the fortress session AND dismiss the overlay.
   final VoidCallback? onPasswordExit;
+  final Future<bool> Function(String input) verifyExitPassword;
 
   final int? durationMinutes;
+  final Widget? sessionTimer;
+  final DateTime? deadline;
+  final int? frozenSeconds;
 
   const SystemOverlayApp({
     super.key,
     this.onTap,
     this.onPasswordExit,
+    required this.verifyExitPassword,
     this.durationMinutes,
+    this.sessionTimer,
+    this.deadline,
+    this.frozenSeconds,
   });
 
   @override
@@ -28,7 +37,7 @@ class SystemOverlayApp extends StatefulWidget {
 }
 
 class _SystemOverlayAppState extends State<SystemOverlayApp> {
-  Timer? _timer;
+  late final _timer = CountdownClock(_tick);
   Timer? _exitTimer;
   int _remaining = 0;
   int _exitCountdown = 3;
@@ -39,35 +48,38 @@ class _SystemOverlayAppState extends State<SystemOverlayApp> {
 
   final _passwordController = TextEditingController();
   String _passwordError = '';
+  bool _checking = false;
+  int _attempt = 0;
 
   @override
   void initState() {
     super.initState();
-    _remaining = (widget.durationMinutes ?? 25) * 60;
-    if (Platform.isAndroid || _remaining > 0) {
-      _startTimer();
-    }
-  }
-
-  // ═══════════════════════ Timer ═══════════════════════
-
-  void _startTimer() {
-    _tick();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
-  }
-
-  void _tick() {
-    if (_remaining <= 0) {
-      _timer?.cancel();
-      if (Platform.isAndroid) {
-        FlutterOverlayWindow.closeOverlay();
-      } else {
-        widget.onTap?.call();
-      }
+    if (widget.sessionTimer != null) return;
+    if (widget.frozenSeconds != null) {
+      _remaining = widget.frozenSeconds!;
       return;
     }
-    _remaining--;
-    if (mounted) setState(() {});
+    final left = widget.deadline?.difference(clock.now()) ??
+        Duration(minutes: widget.durationMinutes ?? 25);
+    if (left <= Duration.zero) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _tick(0);
+      });
+      return;
+    }
+    _timer.start(left);
+    _remaining = _timer.remainingSeconds;
+  }
+
+  void _tick(int seconds) {
+    if (!mounted) return;
+    setState(() => _remaining = seconds);
+    if (seconds != 0) return;
+    if (Platform.isAndroid) {
+      FlutterOverlayWindow.closeOverlay();
+    } else {
+      widget.onTap?.call();
+    }
   }
 
   void _handleTap() {
@@ -121,6 +133,8 @@ class _SystemOverlayAppState extends State<SystemOverlayApp> {
   }
 
   void _resetToLocked() {
+    _attempt++;
+    _checking = false;
     _exitTimer?.cancel();
     _exState = 'LOCKED';
     _passwordError = '';
@@ -129,21 +143,29 @@ class _SystemOverlayAppState extends State<SystemOverlayApp> {
   }
 
   Future<void> _verifyPassword() async {
-    final prefs = await SharedPreferences.getInstance();
-    final stored = prefs.getString('fortress_exit_password') ?? '0000';
-    if (_passwordController.text == stored) {
-      _passwordController.clear();
-      _passwordError = '';
-      widget.onPasswordExit?.call();
-    } else {
-      _passwordController.clear();
-      setState(() => _passwordError = '密码错误');
+    if (_checking || _exState != 'EXIT_3') return;
+    final attempt = ++_attempt;
+    final input = _passwordController.text;
+    _passwordController.clear();
+    setState(() => _checking = true);
+    try {
+      final ok = await widget.verifyExitPassword(input);
+      if (!mounted || attempt != _attempt) return;
+      if (ok) {
+        widget.onPasswordExit?.call();
+      } else {
+        _passwordError = '密码错误';
+      }
+    } catch (_) {
+      _passwordError = '无法验证密码，请重试';
+    } finally {
+      if (mounted && attempt == _attempt) setState(() => _checking = false);
     }
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _timer.cancel();
     _exitTimer?.cancel();
     _passwordController.dispose();
     super.dispose();
@@ -181,10 +203,14 @@ class _SystemOverlayAppState extends State<SystemOverlayApp> {
           padding: const EdgeInsets.all(32),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             // ── Countdown ──
-            Text('${min.toString().padLeft(2, '0')}:${sec.toString().padLeft(2, '0')}',
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 64, fontWeight: FontWeight.w100, color: Colors.white, letterSpacing: 6)),
-            const SizedBox(height: 8),
-            const Text('专注中', style: TextStyle(fontSize: 16, color: Colors.white60, letterSpacing: 2)),
+            if (widget.sessionTimer != null)
+              IgnorePointer(ignoring: _exState != 'LOCKED', child: widget.sessionTimer)
+            else ...[
+              Text('${min.toString().padLeft(2, '0')}:${sec.toString().padLeft(2, '0')}',
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 64, fontWeight: FontWeight.w100, color: Colors.white, letterSpacing: 6)),
+              const SizedBox(height: 8),
+              Text(widget.frozenSeconds == null ? '专注中' : '已暂停', style: const TextStyle(fontSize: 16, color: Colors.white60, letterSpacing: 2)),
+            ],
 
             const SizedBox(height: 48),
 
@@ -247,7 +273,7 @@ class _SystemOverlayAppState extends State<SystemOverlayApp> {
               const Text('请输入退出密码', style: TextStyle(fontSize: 18, color: Colors.white)),
               const SizedBox(height: 16),
               SizedBox(width: 200, child: TextField(
-                controller: _passwordController, obscureText: true, maxLength: 4,
+                controller: _passwordController, enabled: !_checking, obscureText: true, maxLength: 4,
                 textAlign: TextAlign.center, keyboardType: TextInputType.number,
                 style: const TextStyle(color: Colors.white, fontSize: 28, letterSpacing: 12),
                 decoration: InputDecoration(
@@ -263,7 +289,7 @@ class _SystemOverlayAppState extends State<SystemOverlayApp> {
               )),
               const SizedBox(height: 12),
               SizedBox(width: 200, child: ElevatedButton(
-                onPressed: _verifyPassword,
+                onPressed: _checking ? null : _verifyPassword,
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent.withValues(alpha: 0.8), foregroundColor: Colors.white),
                 child: const Text('确认'),
               )),
@@ -281,7 +307,9 @@ class _SystemOverlayAppState extends State<SystemOverlayApp> {
 
   @override
   Widget build(BuildContext context) {
-    if (Platform.isWindows) return _buildWindowsLock();
+    if (Theme.of(context).platform == TargetPlatform.windows) {
+      return PopScope(canPop: false, child: _buildWindowsLock());
+    }
     return _buildAndroidOverlay();
   }
 }

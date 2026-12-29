@@ -49,8 +49,19 @@ class FortressRepositoryImpl implements FortressRepository {
   }
 
   @override
-  Future<void> endSession({required String userId}) {
-    return _syncService.endSession(userId: userId);
+  Future<void> endSession({
+    required String userId,
+    required FortressSessionEntity session,
+  }) {
+    return _syncService.endSession(userId: userId, session: session);
+  }
+
+  @override
+  Future<void> heartbeat({
+    required String userId,
+    required FortressSessionEntity session,
+  }) {
+    return _syncService.heartbeat(userId: userId, session: session);
   }
 
   @override

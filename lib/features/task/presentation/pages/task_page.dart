@@ -2,18 +2,17 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:focus_lighthouse/core/domain/entities/timer_status.dart';
 import 'package:focus_lighthouse/core/localization/app_localizations.dart';
 import 'package:focus_lighthouse/features/focus/presentation/pages/focus_page.dart';
 import 'package:focus_lighthouse/features/task/domain/entities/task_entity.dart';
-import 'package:focus_lighthouse/core/services/platform/fortress_platform_provider.dart';
 import 'package:focus_lighthouse/features/focus/presentation/providers/focus_provider.dart';
 import 'package:focus_lighthouse/features/task/presentation/providers/group_flow_provider.dart';
 import 'package:focus_lighthouse/features/task/presentation/providers/task_group_provider.dart';
 import 'package:focus_lighthouse/features/task/presentation/providers/task_provider.dart';
 import 'package:focus_lighthouse/features/task/presentation/widgets/task_card.dart';
 import 'package:focus_lighthouse/features/task/presentation/widgets/task_timer_sheet.dart';
-import 'package:focus_lighthouse/core/services/cloud/cloud_sync_service.dart';
-import 'package:focus_lighthouse/core/storage/isar_provider.dart';
+import 'package:focus_lighthouse/core/services/cloud/account_sync_provider.dart';
 import 'package:focus_lighthouse/shared/providers/current_user_provider.dart';
 import 'package:focus_lighthouse/shared/widgets/app_empty_widget.dart';
 import 'package:focus_lighthouse/shared/widgets/app_background.dart';
@@ -43,24 +42,49 @@ class _TaskPageState extends ConsumerState<TaskPage> {
   bool _isReordering = false;
   DateTime? _lastReorderAt;
 
+  Future<void> _refreshTasks() async {
+    final account = ref.read(accountSessionProvider);
+    if (!account.active) return;
+    final sync = ref.read(cloudSyncServiceProvider);
+    final groups = ref.read(taskGroupProvider.notifier);
+    await Future.wait([sync.pullAll(account.userId), groups.refresh()]);
+    if (!mounted || !account.active) return;
+    ref.invalidate(taskProvider);
+    await ref.read(taskProvider.future);
+  }
+
+  bool _canStartTimer(AppLocalizations loc) {
+    if (!ref.read(groupFlowProvider).isActive &&
+        ref.read(focusProvider).asData?.value.timerStatus == TimerStatus.idle) {
+      return true;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(loc.finishCurrentTimer)));
+    return false;
+  }
+
   Future<void> _onTaskTap(BuildContext context, TaskEntity task) async {
     final loc = ref.read(appLocalizationsProvider);
+    if (!_canStartTimer(loc)) return;
     final navigator = Navigator.of(context);
     final action = await showTaskTimerSheet(context, task: task, loc: loc);
     if (action == null || action == TaskTimerAction.cancel) return;
-    if (!mounted) return;
+    if (!mounted || !_canStartTimer(loc)) return;
 
     final isFocus = action == TaskTimerAction.focus;
-    final duration = task.estimatedDurationMinutes;
+    final duration = task.timerMinutes;
 
     navigator.push(
       MaterialPageRoute(
-        builder: (_) => FocusPage(
+        builder: (routeContext) => FocusPage(
           initialDurationMinutes: duration,
           taskId: task.id,
           isFocusSession: isFocus,
           onSessionEnded: () {
-            if (context.mounted) Navigator.of(context).pop();
+            if (!routeContext.mounted) return;
+            final route = ModalRoute.of(routeContext);
+            if (route != null && route.isActive) navigator.removeRoute(route);
           },
         ),
       ),
@@ -80,6 +104,7 @@ class _TaskPageState extends ConsumerState<TaskPage> {
     _descriptionController.clear();
     _selectedPriority = TaskPriority.medium;
     _estimatedDurationMinutes = null;
+    var durationValid = true;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -129,14 +154,17 @@ class _TaskPageState extends ConsumerState<TaskPage> {
                       decoration: InputDecoration(
                         labelText: loc.estimatedDuration,
                         hintText: loc.durationHint,
+                        errorText: durationValid ? null : loc.minutesRangeHint,
                       ),
                       keyboardType: TextInputType.number,
                       onChanged: (value) {
                         setDialogState(() {
-                          _estimatedDurationMinutes = int.tryParse(value);
+                          durationValid = TaskEntity.validEstimateInput(value);
+                          _estimatedDurationMinutes = int.tryParse(value.trim(), radix: 10);
                         });
                       },
                       onSubmitted: (_) {
+                        if (!durationValid) return;
                         FocusManager.instance.primaryFocus?.unfocus();
                         Navigator.of(context).pop(true);
                       },
@@ -153,7 +181,7 @@ class _TaskPageState extends ConsumerState<TaskPage> {
                   child: Text(loc.cancel),
                 ),
                 FilledButton(
-                  onPressed: () {
+                  onPressed: !durationValid ? null : () {
                     FocusManager.instance.primaryFocus?.unfocus();
                     Navigator.of(context).pop(true);
                   },
@@ -166,20 +194,16 @@ class _TaskPageState extends ConsumerState<TaskPage> {
       },
     );
 
+    if (!mounted) return;
     if (confirmed == true && _titleController.text.trim().isNotEmpty) {
       final notifier = ref.read(taskProvider.notifier);
-      final taskId = await notifier.addTask(
+      await notifier.addTask(
         title: _titleController.text.trim(),
         description: _descriptionController.text.trim(),
         priority: _selectedPriority,
         estimatedDurationMinutes: _estimatedDurationMinutes,
         groupName: groupName,
       );
-      // Assign to group if adding within a group context
-      if (groupName != null && mounted) {
-        ref.read(taskGroupProvider.notifier).assignTask(taskId, groupName,
-            userId: ref.read(currentUserIdProvider));
-      }
     }
   }
 
@@ -314,8 +338,7 @@ class _TaskPageState extends ConsumerState<TaskPage> {
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       proxyDecorator: (child, index, animation) => child,
-      onReorder: (oldIndex, newIndex) async {
-        if (newIndex > oldIndex) newIndex--;
+      onReorderItem: (oldIndex, newIndex) async {
         // 1) Reorder within this group
         final reordered = List<TaskEntity>.from(groupTasks);
         final moved = reordered.removeAt(oldIndex);
@@ -332,7 +355,7 @@ class _TaskPageState extends ConsumerState<TaskPage> {
 
         // 3) Enter freeze window — block provider rebuilds from UI
         _isReordering = true;
-        _lastReorderAt = DateTime.now();
+        final reorderTime = _lastReorderAt = DateTime.now();
         _localTasks = newLocal;
         setState(() {});
 
@@ -340,7 +363,10 @@ class _TaskPageState extends ConsumerState<TaskPage> {
 
         // 4) Keep freeze active 800ms to absorb async Realtime events
         Future.delayed(const Duration(milliseconds: 800), () {
-          if (mounted) _isReordering = false;
+          if (!mounted || _lastReorderAt != reorderTime) return;
+          _isReordering = false;
+          // A remote delete or edit may have arrived during the drag.
+          ref.invalidate(taskProvider);
         });
       },
       children: [
@@ -351,7 +377,7 @@ class _TaskPageState extends ConsumerState<TaskPage> {
             child: TaskCard(
               task: task,
               onTap: () => _onTaskTap(context, task),
-              onToggle: () => ref.read(taskProvider.notifier).toggleComplete(id: task.id),
+              onToggle: () => ref.read(taskProvider.notifier).updateCompletion(id: task.id),
               onDelete: () => ref.read(taskProvider.notifier).removeTask(id: task.id),
               onMoveToGroup: () => _showMoveToGroupSheet(task.id),
               onEdit: () => _showEditTaskDialog(task),
@@ -397,11 +423,13 @@ class _TaskPageState extends ConsumerState<TaskPage> {
             userId: ref.read(currentUserIdProvider));
         }
       case 'delete':
-        final tasks = ref.read(taskProvider).valueOrNull ?? [];
+        final account = ref.read(accountSessionProvider);
+        final tasks = ref.read(taskProvider).asData?.value ?? [];
         final gs = ref.read(taskGroupProvider);
         for (final task in tasks) {
           if (gs.taskToGroup[task.id] == groupName) {
             await ref.read(taskProvider.notifier).removeTask(id: task.id);
+            if (!mounted || !account.active) return;
           }
         }
         ref.read(taskGroupProvider.notifier).deleteGroup(groupName,
@@ -414,7 +442,7 @@ class _TaskPageState extends ConsumerState<TaskPage> {
     final loc = ref.watch(appLocalizationsProvider);
     final asyncTasks = ref.watch(taskProvider);
     final groupState = ref.watch(taskGroupProvider);
-    ref.watch(groupFlowProvider);
+    ref.watch(groupFlowProvider.select((flow) => (flow.groupName, flow.flowState)));
 
     // Listener: detect remote reorder vs local field change.
     // Suppressed during freeze window to avoid ReorderableListView reconcile.
@@ -446,35 +474,6 @@ class _TaskPageState extends ConsumerState<TaskPage> {
       });
     });
 
-    // ── Group Flow orchestration ──
-    // Focus completion → group flow transition is now handled directly in
-    // FocusNotifier._onSessionCompleted, avoiding the race where
-    // Future.microtask(resetSession) fires before this listener receives
-    // the completed state.
-
-    ref.listen(groupFlowProvider, (prev, next) {
-      if (prev == null) return;
-      final p = prev;
-      final n = next;
-      // Break start → handled by FortressOverlayController
-      if (p.flowState != FlowState.break_ && n.flowState == FlowState.break_) {
-        // No-op: overlay controller manages break timer via platform provider
-      }
-      // Break exit / Group complete → handled by FortressOverlayController
-      // Auto-start next focus
-      if (n.flowState == FlowState.focus && n.currentIndex > 0) {
-        final task = n.currentTask;
-        if (task != null) {
-          final dur = task.estimatedDurationMinutes ?? 45;
-          ref.read(focusProvider.notifier).startSession(
-            taskId: task.id,
-            durationMinutes: dur,
-            isFocusSession: true,
-          );
-        }
-      }
-    });
-
     return AppBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
@@ -491,12 +490,7 @@ class _TaskPageState extends ConsumerState<TaskPage> {
             IconButton(
               icon: const Icon(Icons.refresh),
               tooltip: loc.refresh,
-              onPressed: () async {
-                final isar = ref.read(isarServiceProvider);
-                final userId = ref.read(currentUserIdProvider);
-                await CloudSyncService(isar).pullAll(userId);
-                ref.invalidate(taskProvider);
-              },
+              onPressed: _refreshTasks,
             ),
           if (widget.onNavigateToAi != null)
             IconButton(
@@ -536,13 +530,7 @@ class _TaskPageState extends ConsumerState<TaskPage> {
           // Build grouped view from local list (drag-responsive)
           final grouped = _buildGroupedList(_localTasks, groupState, loc);
           return RefreshIndicator(
-            onRefresh: () async {
-              final isar = ref.read(isarServiceProvider);
-              final userId = ref.read(currentUserIdProvider);
-              await CloudSyncService(isar).pullAll(userId);
-              ref.invalidate(taskProvider);
-              await ref.read(taskProvider.future);
-            },
+            onRefresh: _refreshTasks,
             child: ListView(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               children: [
@@ -569,19 +557,33 @@ class _TaskPageState extends ConsumerState<TaskPage> {
     final widgets = <Widget>[];
     final assigned = <String>{};
 
+    final timerIdle = ref.watch(focusProvider.select(
+      (value) => value.asData?.value.timerStatus == TimerStatus.idle,
+    ));
+
     // Groups in order
     for (final groupName in groupState.groupOrder) {
       final groupTasks = tasks.where((t) => groupState.taskToGroup[t.id] == groupName).toList();
       assigned.addAll(groupTasks.map((t) => t.id));
 
       final isCollapsed = _collapsedGroups.contains(groupName);
-      final flowActive = ref.read(groupFlowProvider).isActive &&
-          ref.read(groupFlowProvider).groupName == groupName;
+      final flow = ref.read(groupFlowProvider);
+      final flowActive = flow.isActive && flow.groupName == groupName;
       widgets.add(_GroupHeader(
         name: groupName,
         count: groupTasks.length,
         isCollapsed: isCollapsed,
         isFlowActive: flowActive,
+        isPaused: flow.isPaused,
+        pauseTooltip: flow.isPaused ? loc.resume : loc.pause,
+        onPauseOrResume: flowActive ? () {
+          final notifier = ref.read(groupFlowProvider.notifier);
+          if (ref.read(groupFlowProvider).isPaused) {
+            notifier.resume();
+          } else {
+            notifier.pause();
+          }
+        } : null,
         startGroupFlowTooltip: loc.startGroupFlow,
         onTap: () => setState(() {
           if (isCollapsed) {
@@ -596,22 +598,20 @@ class _TaskPageState extends ConsumerState<TaskPage> {
             _handleGroupAction(result, groupName);
           }
         },
-        onPlay: groupTasks.isNotEmpty ? () {
-          final flow = ref.read(groupFlowProvider);
-          if (flow.isActive) return;
+        onPlay: groupTasks.isNotEmpty && !flow.isActive && timerIdle ? () {
+          if (!_canStartTimer(loc)) return;
           ref.read(groupFlowProvider.notifier).startGroupFlow(groupName, groupTasks);
           final firstTask = groupTasks.first;
-          final dur = firstTask.estimatedDurationMinutes ?? 45;
           ref.read(focusProvider.notifier).startSession(
             taskId: firstTask.id,
-            durationMinutes: dur,
+            durationMinutes: firstTask.timerMinutes,
             isFocusSession: true,
           );
         } : null,
-        onStop: () {
+        onStop: flowActive ? () {
           ref.read(groupFlowProvider.notifier).cancel();
-          ref.read(fortressPlatformProvider).stopFortress();
-        },
+          ref.read(focusProvider.notifier).resetSession();
+        } : null,
       ));
 
       if (!isCollapsed) {
@@ -684,14 +684,15 @@ class _EditTaskPageState extends ConsumerState<_EditTaskPage> {
 
   Future<void> _save() async {
     final title = _titleC.text.trim();
-    if (title.isEmpty) return;
-    final duration = int.tryParse(_durC.text.trim());
+    if (title.isEmpty || !TaskEntity.validEstimateInput(_durC.text)) return;
+    final duration = int.tryParse(_durC.text.trim(), radix: 10);
     await ref.read(taskProvider.notifier).updateTask(
       task: widget.task.copyWith(
         title: title,
         description: _descC.text.trim(),
         priority: _priority,
         estimatedDurationMinutes: duration,
+        clearEstimatedDuration: duration == null,
         updatedAt: DateTime.now(),
       ),
     );
@@ -700,6 +701,7 @@ class _EditTaskPageState extends ConsumerState<_EditTaskPage> {
 
   @override
   Widget build(BuildContext context) {
+    final durationValid = TaskEntity.validEstimateInput(_durC.text);
     return AppBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
@@ -708,12 +710,12 @@ class _EditTaskPageState extends ConsumerState<_EditTaskPage> {
           title: Text(widget.loc.edit),
           actions: [
             TextButton(
-              onPressed: _save,
+              onPressed: durationValid ? _save : null,
               child: Text(widget.loc.save),
             ),
           ],
         ),
-        body: Padding(
+        body: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(
             children: [
@@ -741,7 +743,11 @@ class _EditTaskPageState extends ConsumerState<_EditTaskPage> {
               const SizedBox(height: 12),
               TextField(
                 controller: _durC,
-                decoration: InputDecoration(labelText: widget.loc.estimatedDuration),
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  labelText: widget.loc.estimatedDuration,
+                  errorText: durationValid ? null : widget.loc.minutesRangeHint,
+                ),
                 keyboardType: TextInputType.number,
               ),
             ],
@@ -783,6 +789,9 @@ class _GroupHeader extends StatelessWidget {
   final VoidCallback? onPlay;
   final VoidCallback? onStop;
   final bool isFlowActive;
+  final bool isPaused;
+  final VoidCallback? onPauseOrResume;
+  final String? pauseTooltip;
 
   const _GroupHeader({
     required this.name,
@@ -794,6 +803,9 @@ class _GroupHeader extends StatelessWidget {
     this.onPlay,
     this.onStop,
     this.isFlowActive = false,
+    this.isPaused = false,
+    this.onPauseOrResume,
+    this.pauseTooltip,
   });
 
   @override
@@ -820,7 +832,8 @@ class _GroupHeader extends StatelessWidget {
             children: [
               Icon(isCollapsed ? Icons.chevron_right : Icons.expand_more, size: 20),
               const SizedBox(width: 8),
-              Text(name, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+              Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600))),
               const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -833,6 +846,13 @@ class _GroupHeader extends StatelessWidget {
                 )),
               ),
               const Spacer(),
+              if (isFlowActive && onPauseOrResume != null)
+                IconButton(
+                  onPressed: onPauseOrResume,
+                  icon: Icon(isPaused ? Icons.play_arrow : Icons.pause, size: 20),
+                  tooltip: pauseTooltip,
+                  visualDensity: VisualDensity.compact,
+                ),
               if (onPlay != null || onStop != null)
                 IconButton(
                   onPressed: isFlowActive ? onStop : onPlay,

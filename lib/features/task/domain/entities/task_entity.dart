@@ -24,6 +24,19 @@ class TaskEntity {
     required this.userId,
   });
 
+  // Synced tasks can predate the timer limits. An invalid estimate should
+  // still let the user start a session using the configured preset.
+  int? get timerMinutes => _allowedMinutes(estimatedDurationMinutes)
+      ? estimatedDurationMinutes
+      : null;
+
+  static bool _allowedMinutes(int? minutes) =>
+      minutes != null && minutes >= 1 && minutes <= 180;
+
+  static bool validEstimateInput(String input) =>
+      input.trim().isEmpty ||
+      _allowedMinutes(int.tryParse(input.trim(), radix: 10));
+
   TaskEntity copyWith({
     String? id,
     String? title,
@@ -31,6 +44,7 @@ class TaskEntity {
     bool? isCompleted,
     TaskPriority? priority,
     int? estimatedDurationMinutes,
+    bool clearEstimatedDuration = false,
     DateTime? createdAt,
     DateTime? updatedAt,
     String? userId,
@@ -41,8 +55,9 @@ class TaskEntity {
       description: description ?? this.description,
       isCompleted: isCompleted ?? this.isCompleted,
       priority: priority ?? this.priority,
-      estimatedDurationMinutes:
-          estimatedDurationMinutes ?? this.estimatedDurationMinutes,
+      estimatedDurationMinutes: clearEstimatedDuration
+          ? null
+          : estimatedDurationMinutes ?? this.estimatedDurationMinutes,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       userId: userId ?? this.userId,

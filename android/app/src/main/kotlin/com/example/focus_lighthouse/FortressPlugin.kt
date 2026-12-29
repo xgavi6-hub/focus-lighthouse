@@ -1,13 +1,12 @@
 package com.example.focus_lighthouse
 
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
-import android.util.Log
 import java.util.Locale
 import androidx.annotation.NonNull
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -24,8 +23,6 @@ class FortressPlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     private var timerEventChannel: EventChannel? = null
     private var fortressEndedChannel: EventChannel? = null
     private var activity: Activity? = null
-    private var timerEventSink: EventChannel.EventSink? = null
-    private var fortressEndedSink: EventChannel.EventSink? = null
 
     companion object {
         const val CHANNEL = "com.example.focus_lighthouse/fortress"
@@ -34,6 +31,7 @@ class FortressPlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     }
 
     override fun onAttachedToEngine(@NonNull binding: FlutterPlugin.FlutterPluginBinding) {
+        ExitPinStore.migrate(binding.applicationContext)
         channel = MethodChannel(binding.binaryMessenger, CHANNEL)
         channel.setMethodCallHandler(this)
 
@@ -42,20 +40,20 @@ class FortressPlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         timerEventChannel = EventChannel(binding.binaryMessenger, TIMER_EVENT)
         timerEventChannel?.setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
-                timerEventSink = events
+                FortressOverlayService.setTimerSink(events)
             }
             override fun onCancel(arguments: Any?) {
-                timerEventSink = null
+                FortressOverlayService.setTimerSink(null)
             }
         })
 
         fortressEndedChannel = EventChannel(binding.binaryMessenger, FORTRESS_ENDED)
         fortressEndedChannel?.setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
-                fortressEndedSink = events
+                FortressOverlayService.setEndedSink(events)
             }
             override fun onCancel(arguments: Any?) {
-                fortressEndedSink = null
+                FortressOverlayService.setEndedSink(null)
             }
         })
     }
@@ -64,8 +62,8 @@ class FortressPlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         channel.setMethodCallHandler(null)
         timerEventChannel?.setStreamHandler(null)
         fortressEndedChannel?.setStreamHandler(null)
-        timerEventSink = null
-        fortressEndedSink = null
+        FortressOverlayService.setTimerSink(null)
+        FortressOverlayService.setEndedSink(null)
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
@@ -86,12 +84,11 @@ class FortressPlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
 
     // ── MethodCallHandler ──
     override fun onMethodCall(@NonNull call: MethodCall, @NonNull result: MethodChannel.Result) {
-        Log.d("fortress-native", "PLUGIN onMethodCall: ${call.method}")
         when (call.method) {
             "isOverlayPermissionGranted" -> {
                 result.success(
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                        Settings.canDrawOverlays(activity ?: return)
+                        activity?.let { Settings.canDrawOverlays(it) } ?: false
                     } else {
                         true
                     }
@@ -156,87 +153,64 @@ class FortressPlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
                 result.success(launcherApps)
             }
 
-            "startFortress" -> {
-                Log.d("fortress-native", "PLUGIN startFortress called")
+            "startFortress", "startBackgroundTimer" -> {
+                val ctx = activity?.applicationContext ?: run {
+                    result.error("NO_ACTIVITY", "Activity not attached", null)
+                    return
+                }
                 try {
-                    val act = activity
-                    if (act == null) {
-                        Log.e("fortress-native", "PLUGIN startFortress FAIL: activity is null")
-                        result.error("NO_ACTIVITY", "Activity not attached", null)
-                        return
-                    }
-                    Log.d("fortress-native", "PLUGIN startFortress activity OK: ${act.javaClass.simpleName}")
-                    val durationMinutes = call.argument<Int>("durationMinutes") ?: 25
-                    val whitelist = call.argument<List<String>>("whitelist") ?: emptyList()
-                    val locale = call.argument<String>("locale") ?: Locale.getDefault().language
-                    Log.d("fortress-native", "PLUGIN startFortress duration=$durationMinutes whitelist=$whitelist locale=$locale")
-
-                    FortressOverlayService.start(
-                        context = act,
-                        durationMinutes = durationMinutes,
-                        whitelist = whitelist,
-                        timerSink = timerEventSink,
-                        endedSink = fortressEndedSink,
-                        locale = locale,
+                    val request = OverlayRequest.fromArguments(
+                        requireNotNull(call.arguments as? Map<*, *>),
+                        isBreak = call.method == "startBackgroundTimer",
+                        nowMillis = SystemClock.elapsedRealtime(),
                     )
-                    Log.d("fortress-native", "PLUGIN startFortress → Service.start() returned")
+                    FortressOverlayService.start(
+                        context = ctx,
+                        request = request,
+                        whitelist = call.argument<List<String>>("whitelist") ?: emptyList(),
+                        locale = call.argument<String>("locale") ?: Locale.getDefault().language,
+                    )
                     result.success(null)
-                } catch (e: Exception) {
-                    Log.e("fortress-native", "PLUGIN startFortress EXCEPTION: ${e.message}", e)
-                    result.error("START_FAILED", e.message, null)
+                } catch (_: IllegalArgumentException) {
+                    result.error("INVALID_TIMER", "Invalid timer duration", null)
+                } catch (_: Exception) {
+                    result.error("START_FAILED", "Could not start overlay", null)
                 }
             }
 
-            "stopFortress" -> {
-                val act = activity ?: run {
+            "setGroupTimerPaused" -> {
+                FortressOverlayService.setGroupTimerPaused(
+                    paused = call.argument<Boolean>("paused") ?: false,
+                    isBreak = call.argument<Boolean>("isBreak") ?: false,
+                )
+                result.success(null)
+            }
+
+            "stopFortress", "stopBackgroundTimer" -> {
+                val ctx = activity?.applicationContext ?: run {
                     result.error("NO_ACTIVITY", "Activity not attached", null)
                     return
                 }
-                FortressOverlayService.stop(act)
+                FortressOverlayService.stop(ctx, isBreak = call.method == "stopBackgroundTimer")
                 result.success(null)
             }
 
-            "startBackgroundTimer" -> {
-                val durationMinutes = call.argument<Int>("durationMinutes") ?: 5
-                val locale = call.argument<String>("locale") ?: Locale.getDefault().language
-                Log.d("fortress-native", "PLUGIN startBackgroundTimer $durationMinutes min locale=$locale")
-                val ctx = activity?.applicationContext
-                if (ctx != null) {
-                    FortressOverlayService.setTimerSink(timerEventSink)
-                    val intent = Intent(ctx, FortressOverlayService::class.java)
-                    intent.putExtra("isBreak", true)
-                    intent.putExtra("durationMinutes", durationMinutes)
-                    intent.putExtra("locale", locale)
-                    ctx.startForegroundService(intent)
-                }
-                result.success(null)
-            }
-
-            "stopBackgroundTimer" -> {
-                val ctx = activity?.applicationContext
-                if (ctx != null) FortressOverlayService.stop(ctx)
-                result.success(null)
-            }
-
-            "setExitPassword" -> {
-                val password = call.argument<String>("password") ?: "0000"
-                val ctx = activity ?: kotlin.run {
+            "verifyExitPassword", "changeExitPassword" -> {
+                val ctx = activity ?: run {
                     result.error("NO_ACTIVITY", "Activity not attached", null)
                     return
                 }
-                val prefs = ctx.getSharedPreferences("fortress_exit", Context.MODE_PRIVATE)
-                prefs.edit().putString("exitPassword", password).apply()
-                result.success(null)
-            }
-
-            "getExitPassword" -> {
-                val ctx = activity ?: kotlin.run {
-                    result.error("NO_ACTIVITY", "Activity not attached", null)
+                val input = call.argument<String>("current")
+                val change = call.method == "changeExitPassword"
+                val replacement = if (change) call.argument<String>("replacement") else null
+                if (input == null || (change && replacement == null)) {
+                    result.error("PIN_ARGUMENT", "Missing PIN", null)
                     return
                 }
-                val prefs = ctx.getSharedPreferences("fortress_exit", Context.MODE_PRIVATE)
-                val password = prefs.getString("exitPassword", "0000") ?: "0000"
-                result.success(password)
+                ExitPinStore.verify(ctx, input, replacement) { ok ->
+                    if (ok == null) result.error("PIN_STORAGE", "Cannot verify or store PIN", null)
+                    else result.success(ok)
+                }
             }
 
             else -> result.notImplemented()

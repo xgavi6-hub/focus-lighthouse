@@ -8,6 +8,8 @@ Focus Lighthouse（专注灯塔）是一款融合行为约束机制（Behavior C
 
 支持 Android 与 Windows 双端。
 
+[更新日志](CHANGELOG.md) · [数据库升级说明](docs/firebase_schema.md#升级多设备同步) · [仿真与测试报告](docs/simulation_review_2026-12-27.md)
+
 ---
 
 ## 项目背景
@@ -70,6 +72,8 @@ Focus Lighthouse 尝试从"执行力"而非"记录"出发，通过：
 
 用于降低用户中途放弃专注的概率。
 
+退出密码按设备保存。首次使用的初始密码为 `0000`，建议在设置中更改。升级时会自动迁移旧密码。Android 使用 Android Keystore 中的密钥生成 HMAC 校验值，Windows 将带随机盐的 PBKDF2-SHA256 校验值保存在系统安全存储中。密码不会同步到其他设备。若系统安全存储暂时无法访问，请稍后重试，专注倒计时仍会正常结束。
+
 ### 数据统计
 
 - 总专注时长
@@ -77,7 +81,13 @@ Focus Lighthouse 尝试从"执行力"而非"记录"出发，通过：
 - 任务完成率
 - XP 成长系统
 
+连续专注达到 2 天后，开启通知可接收连续记录提醒。Android 使用 `RECEIVE_BOOT_COMPLETED` 权限，让通知插件在设备重启或应用更新后重新安排已保存的提醒。此接收器不启动专注计时或锁屏。关闭通知会取消已安排的提醒，实际送达时间受系统省电策略影响。
+
 ### Lighthouse AI
+
+在「设置 → AI 服务配置」中自行填写提供商名称、HTTPS API 地址、模型 ID 和 API Key。支持 OpenAI 兼容的 Chat Completions 接口。密钥按账号保存在本机。使用 AI 时，输入、任务和专注数据会发送给所选服务商。
+
+提供商名称仅用于显示。接口地址可以是基础地址（如 `https://example.com/v1`），也可以是完整的 `https://example.com/v1/chat/completions`。只填写域名时默认使用 `/v1/chat/completions`。切换接口地址需要重新填写密钥。测试连接会使用填写的模型发送一条简短请求，可能产生费用。未配置时仍可使用非 AI 功能。
 
 基于用户历史专注数据：
 
@@ -111,13 +121,7 @@ Focus Lighthouse 尝试从"执行力"而非"记录"出发，通过：
 
 ### Session 状态恢复
 
-应用异常退出后：
-
-- 自动恢复专注状态
-- 自动恢复剩余时间
-- 自动恢复任务关联关系
-
-保证专注过程连续性。
+同一账号重新打开应用时，会按本机保存的进度恢复当前任务、剩余时间和任务组队列。暂停期间不扣时间。休息在应用关闭期间结束时，下一项任务等待用户点继续。退出账号会清除正在进行的本机计时。
 
 ### Clean Architecture
 
@@ -129,23 +133,6 @@ Focus Lighthouse 尝试从"执行力"而非"记录"出发，通过：
 - Presentation
 
 降低模块耦合度，提高可维护性。
-
-### AI Assisted Development
-
-项目开发过程中结合：
-
-- Claude Code
-- DeepSeek
-- Agent Workflow
-
-完成：
-
-- 架构设计
-- Bug 定位
-- 功能开发
-- 重构优化
-
-探索 AI 协同软件开发模式。
 
 ---
 
@@ -162,7 +149,7 @@ Focus Lighthouse 尝试从"执行力"而非"记录"出发，通过：
 | Android Native | Kotlin |
 | Authentication | Supabase Auth |
 | Desktop | Windows |
-| AI Workflow | Claude + DeepSeek |
+| AI 接口 | OpenAI 兼容接口，用户自行配置提供商和模型 |
 
 ---
 
@@ -212,7 +199,7 @@ lib/
 
 ### 环境要求
 
-- Flutter SDK 3.x
+- 推荐使用 Flutter SDK 3.44.0（已验证，任务拖拽排序使用 `onReorderItem`）
 - Android Studio
 - Visual Studio 2022（Windows）
 - Supabase 账号
@@ -228,6 +215,10 @@ flutter pub get
 ```
 
 ### 配置 Supabase
+
+升级多设备同步前，请先按[数据库说明](docs/firebase_schema.md#升级多设备同步)核对表和权限，再执行[同步迁移脚本](docs/migration_offline_sync.sql)。新客户端依赖 `tasks.deleted_at`。同一账号的设备应一起升级，旧版无法识别删除标记。
+
+跨设备锁屏的暂停和继续还需要在已有的 `fortress_sessions` 表上执行[计时同步迁移](docs/migration_fortress_clock.sql)。迁移会增加心跳和计时快照字段，不会更改访问权限。未迁移时，本机暂停仍然可用，其他设备可能按原定时间结束。详见[部署和验证步骤](docs/firebase_schema.md#跨设备锁屏计时)。
 
 ```dart
 await Supabase.initialize(

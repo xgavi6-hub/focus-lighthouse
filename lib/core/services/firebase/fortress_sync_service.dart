@@ -27,8 +27,16 @@ abstract class FortressSyncService {
   /// Returns the current fortress session (or null if none).
   Future<FortressSessionEntity?> getActiveSession(String userId);
 
-  /// Ends the active fortress session — all devices unlock.
-  Future<void> endSession({required String userId});
+  /// Updates only the same lock, even when a newer one has the same task.
+  Future<void> endSession({
+    required String userId,
+    required FortressSessionEntity session,
+  });
+
+  Future<void> heartbeat({
+    required String userId,
+    required FortressSessionEntity session,
+  });
 
   /// Stream of the active fortress session.
   Stream<FortressSessionEntity?> watchActiveSession(String userId);

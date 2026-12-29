@@ -30,8 +30,16 @@ abstract class FortressRepository {
     required FortressSessionEntity session,
   });
 
-  /// Ends the active fortress session — all devices unlock.
-  Future<void> endSession({required String userId});
+  /// Updates only the same lock, even when a newer one has the same task.
+  Future<void> endSession({
+    required String userId,
+    required FortressSessionEntity session,
+  });
+
+  Future<void> heartbeat({
+    required String userId,
+    required FortressSessionEntity session,
+  });
 
   /// Requests an emergency unlock from the locking device.
   Future<void> requestEmergencyUnlock({

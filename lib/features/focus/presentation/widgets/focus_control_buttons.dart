@@ -5,6 +5,7 @@ import 'package:focus_lighthouse/features/focus/domain/entities/focus_session_en
 class FocusControlButtons extends StatelessWidget {
   final TimerStatus timerStatus;
   final VoidCallback onStart;
+  final bool canStart;
   final VoidCallback onPause;
   final VoidCallback onResume;
   final VoidCallback onReset;
@@ -14,6 +15,7 @@ class FocusControlButtons extends StatelessWidget {
     super.key,
     required this.timerStatus,
     required this.onStart,
+    this.canStart = true,
     required this.onPause,
     required this.onResume,
     required this.onReset,
@@ -22,14 +24,16 @@ class FocusControlButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 12,
+      runSpacing: 8,
       children: switch (timerStatus) {
         TimerStatus.idle => [
             _buildButton(
               icon: Icons.play_arrow,
               label: loc.startFocus,
-              onPressed: onStart,
+              onPressed: canStart ? onStart : null,
               isPrimary: true,
             ),
           ],
@@ -40,7 +44,6 @@ class FocusControlButtons extends StatelessWidget {
               onPressed: onPause,
               isPrimary: true,
             ),
-            const SizedBox(width: 16),
             _buildButton(
               icon: Icons.stop,
               label: loc.reset,
@@ -55,7 +58,6 @@ class FocusControlButtons extends StatelessWidget {
               onPressed: onResume,
               isPrimary: true,
             ),
-            const SizedBox(width: 16),
             _buildButton(
               icon: Icons.refresh,
               label: loc.reset,
@@ -67,7 +69,7 @@ class FocusControlButtons extends StatelessWidget {
             _buildButton(
               icon: Icons.refresh,
               label: loc.newSession,
-              onPressed: onStart,
+              onPressed: canStart ? onStart : null,
               isPrimary: true,
             ),
           ],
@@ -78,7 +80,7 @@ class FocusControlButtons extends StatelessWidget {
   Widget _buildButton({
     required IconData icon,
     required String label,
-    required VoidCallback onPressed,
+    required VoidCallback? onPressed,
     required bool isPrimary,
   }) {
     if (isPrimary) {

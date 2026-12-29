@@ -1,185 +1,316 @@
+import 'dart:async';
+
 import 'package:isar_community/isar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'package:focus_lighthouse/core/domain/entities/task_priority.dart';
 import 'package:focus_lighthouse/core/domain/entities/timer_status.dart';
 import 'package:focus_lighthouse/core/services/cloud/cloud_data_service.dart';
+import 'package:focus_lighthouse/core/storage/account_preferences.dart';
 import 'package:focus_lighthouse/core/storage/focus_session_collection.dart';
 import 'package:focus_lighthouse/core/storage/isar_service.dart';
-import 'package:focus_lighthouse/core/storage/lighthouse_collection.dart';
 import 'package:focus_lighthouse/core/storage/task_collection.dart';
 
-/// Sync: pulls data from Supabase and merges into local Isar, also pushes
-/// local data that is newer than cloud.
+typedef CloudRow = Map<String, dynamic>;
+
+/// One writer per account. A pending flag lives on the same Isar row as
+/// its data, so a retry always sends the latest committed local version.
 class CloudSyncService {
-  final IsarService _isar;
+  final IsarService _store;
   final CloudDataService _cloud;
+  final _uploads = <String, Future<void>>{};
+  final _queued = <String>{};
+  bool _disposed = false;
+  bool _needsCatchUp = false;
+  bool get needsCatchUp => _needsCatchUp;
+  void Function()? onTasksChanged;
+  void Function()? onSessionsChanged;
 
-  CloudSyncService(this._isar, [CloudDataService? cloud])
-      : _cloud = cloud ?? CloudDataService();
+  CloudSyncService(this._store, [CloudDataService? cloud])
+    : _cloud = cloud ?? CloudDataService();
 
-  /// Parse a Supabase timestamp string.
-  /// New data: UTC with 'Z' suffix → parse directly.
-  /// Old data: no timezone → treat as Beijing time (UTC+8).
-  static DateTime? _parseDt(String? s) {
-    if (s == null || s.isEmpty) return null;
-    final dt = DateTime.tryParse(s);
-    if (dt == null) return null;
-    // If string has timezone suffix 'Z' or '+/-', it's already UTC
-    if (s.endsWith('Z') || s.contains('+') || s.contains(RegExp(r'-\d{2}:'))) {
-      return dt;
-    }
-    // Old format without timezone — treat as Beijing time (UTC+8)
-    return dt.subtract(const Duration(hours: 8));
+  void dispose() {
+    _disposed = true;
+    onTasksChanged = null;
+    onSessionsChanged = null;
   }
 
-  /// Pull tasks, sessions, progress from cloud and merge into local Isar.
+  static DateTime? _parseDt(Object? value) {
+    if (value is! String) return null;
+    final date = DateTime.tryParse(value);
+    if (date == null) return null;
+    if (date.isUtc) return date.toLocal();
+    // Legacy timestamps without a zone were recorded in Beijing time.
+    return DateTime.tryParse('$value+08:00')?.toLocal();
+  }
+
   Future<void> pullAll(String userId) async {
-    await Future.wait([
-      _pullTasks(userId),
-      _pullSessions(userId),
-      _pullProgress(userId),
+    if (userId.isEmpty || _disposed) return;
+    final results = await Future.wait([
+      _pull(userId, _cloud.fetchTasks, mergeTasks),
+      _pull(userId, _cloud.fetchSessions, mergeSessions),
     ]);
+    _needsCatchUp = results.contains(false);
+    await pushPending(userId);
   }
 
-  // ═══════════════════════════════════════
-  // Tasks
-  // ═══════════════════════════════════════
-
-  Future<void> _pullTasks(String userId) async {
+  Future<bool> _pull(
+    String uid,
+    Future<List<CloudRow>> Function(String) fetch,
+    Future<void> Function(String, List<CloudRow>) merge,
+  ) async {
     try {
-      final rows = await _cloud.fetchTasks();
-      final isar = _isar.isar;
-      final existingIds =
-          isar.taskCollections.where().findAllSync().map((t) => t.taskId).toSet();
-
-      await isar.writeTxn(() async {
-        for (final row in rows) {
-          final id = row['id'] as String;
-          if (existingIds.contains(id)) continue;
-          await isar.taskCollections.put(TaskCollection(
-            taskId: id,
-            userId: userId,
-            title: row['title'] as String,
-            description: (row['description'] as String?) ?? '',
-            priority: TaskPriority.medium,
-            estimatedDurationMinutes: row['estimated_duration_minutes'] as int?,
-            isCompleted: (row['is_completed'] as bool?) ?? false,
-            createdAt: _parseDt(row['created_at'] as String?) ?? DateTime.now(),
-          ));
-        }
-      });
-    } catch (_) {}
+      final rows = await fetch(uid).timeout(const Duration(seconds: 20));
+      if (!_disposed) await merge(uid, rows);
+      return true;
+    } on Exception {
+      // An offline or partial fetch is never evidence of a deletion.
+      return false;
+    }
   }
 
-  // ═══════════════════════════════════════
-  // Focus Sessions
-  // ═══════════════════════════════════════
-
-  Future<void> _pullSessions(String userId) async {
-    try {
-      final rows = await _cloud.fetchSessions();
-      final isar = _isar.isar;
-      final existingIds = isar.focusSessionCollections
-          .where()
-          .findAllSync()
-          .map((s) => s.sessionId)
-          .toSet();
-
-      final prefs = await SharedPreferences.getInstance();
-      await isar.writeTxn(() async {
-        for (final row in rows) {
-          final id = row['id'] as String;
-          if (existingIds.contains(id)) continue;
-          await isar.focusSessionCollections.put(FocusSessionCollection(
-            sessionId: id,
-            userId: userId,
-            taskId: row['task_id'] as String?,
-            durationMinutes: (row['duration_minutes'] as int?) ?? 0,
-            timerStatus: TimerStatus.completed,
-            completedAt: _parseDt(row['completed_at'] as String?),
-            startedAt: _parseDt(row['created_at'] as String?),
-          ));
-          // Restore is_focus_session flag so stats/lighthouse can distinguish
-          final isFocus = row['is_focus_session'] as bool? ?? true;
-          await prefs.setBool('session_type_$id', isFocus);
-        }
-      });
-    } catch (_) {}
-  }
-
-  // ═══════════════════════════════════════
-  // Lighthouse Progress (computed from cloud sessions)
-  // ═══════════════════════════════════════
-
-  Future<void> _pullProgress(String userId) async {
-    try {
-      final allSessions = await _cloud.fetchSessions();
-      final cloudTotalSeconds = _mergeIntervals(allSessions);
-
-      final isar = _isar.isar;
-      final local = await isar.lighthouseCollections
-          .where()
-          .userIdEqualTo(userId)
-          .findFirst();
-
-      if (cloudTotalSeconds > (local?.totalFocusSeconds ?? 0)) {
-        await isar.writeTxn(() async {
-          if (local != null) {
-            local.totalFocusSeconds = cloudTotalSeconds;
-            await isar.lighthouseCollections.put(local);
-          } else {
-            await isar.lighthouseCollections.put(LighthouseCollection(
-              userId: userId,
-              totalFocusSeconds: cloudTotalSeconds,
-            ));
+  /// Realtime and catch-up use the same conflict rules. Compare inside
+  /// the transaction, since the user may edit during the network request.
+  Future<void> mergeTasks(String uid, List<CloudRow> rows) async {
+    if (_disposed || uid.isEmpty || rows.isEmpty) return;
+    final db = _store.isar;
+    var changed = false;
+    await db.writeTxn(() async {
+      for (final row in rows) {
+        final id = row['id'];
+        if (row['user_id'] != uid || id is! String || id.isEmpty) continue;
+        final old = await db.taskCollections.getByTaskId(id);
+        if (old != null && old.userId != uid) continue;
+        final deleted = _parseDt(row['deleted_at']);
+        final created = _parseDt(row['created_at']);
+        final version = _parseDt(row['updated_at']) ?? created;
+        // Deletion is terminal. A later offline edit cannot resurrect it.
+        if (old?.deletedAt != null && deleted == null) continue;
+        if (deleted == null) {
+          if (row['title'] is! String) continue;
+          if (old?.updatedAt != null &&
+              (version == null || old!.updatedAt!.isAfter(version))) {
+            continue;
           }
-        });
+        }
+        final priority = row['priority'];
+        final incoming = TaskCollection(
+          id: old?.id ?? Isar.autoIncrement,
+          taskId: id,
+          userId: uid,
+          title: deleted != null ? '' : row['title'] as String,
+          description: deleted != null
+              ? ''
+              : (row['description'] as String? ?? ''),
+          priority:
+              priority is int &&
+                  priority >= 0 &&
+                  priority < TaskPriority.values.length
+              ? TaskPriority.values[priority]
+              : TaskPriority.medium,
+          estimatedDurationMinutes: row['estimated_duration_minutes'] as int?,
+          isCompleted: row['is_completed'] == true,
+          createdAt: created ?? old?.createdAt ?? version ?? DateTime.now(),
+          updatedAt: version,
+          deletedAt: deleted,
+        );
+        final different = old == null || !_sameTask(old, incoming);
+        if (different || old.pendingSync) {
+          await db.taskCollections.put(incoming);
+          changed = changed || different;
+        }
       }
-    } catch (_) {}
+    });
+    if (changed) onTasksChanged?.call();
   }
 
-  static int _mergeIntervals(List<Map<String, dynamic>> sessions) {
-    final intervals = <_SyncInterval>[];
-    for (final s in sessions) {
-      final startStr = s['start_time'] as String?;
-      final endStr = s['end_time'] as String?;
-      final duration = (s['duration_minutes'] as int?) ?? 0;
-      if (startStr != null && endStr != null) {
-        intervals.add(_SyncInterval(DateTime.parse(startStr), DateTime.parse(endStr)));
-      } else {
-        final created = s['created_at'] != null
-            ? DateTime.parse(s['created_at'] as String)
-            : DateTime.now();
-        intervals.add(_SyncInterval(
-          created.subtract(Duration(minutes: duration)),
-          created,
-        ));
-      }
-    }
-    if (intervals.isEmpty) return 0;
-    intervals.sort((a, b) => a.start.compareTo(b.start));
-    final merged = <_SyncInterval>[];
-    var cur = intervals.first;
-    for (int i = 1; i < intervals.length; i++) {
-      final next = intervals[i];
-      if (!next.start.isAfter(cur.end)) {
-        if (next.end.isAfter(cur.end)) cur = _SyncInterval(cur.start, next.end);
-      } else {
-        merged.add(cur);
-        cur = next;
-      }
-    }
-    merged.add(cur);
-    int total = 0;
-    for (final m in merged) {
-      total += m.end.difference(m.start).inSeconds;
-    }
-    return total;
-  }
-}
+  static bool _sameTask(TaskCollection a, TaskCollection b) =>
+      a.title == b.title &&
+      a.description == b.description &&
+      a.priority == b.priority &&
+      a.isCompleted == b.isCompleted &&
+      a.estimatedDurationMinutes == b.estimatedDurationMinutes &&
+      a.createdAt == b.createdAt &&
+      a.updatedAt == b.updatedAt &&
+      a.deletedAt == b.deletedAt;
 
-class _SyncInterval {
-  final DateTime start;
-  final DateTime end;
-  const _SyncInterval(this.start, this.end);
+  Future<void> mergeSessions(String uid, List<CloudRow> rows) async {
+    if (_disposed || uid.isEmpty || rows.isEmpty) return;
+    final db = _store.isar;
+    final types = <String, bool>{};
+    await db.writeTxn(() async {
+      for (final row in rows) {
+        final id = row['id'];
+        if (row['user_id'] != uid || id is! String || id.isEmpty) continue;
+        final completed = _parseDt(row['completed_at']);
+        // Older clients uploaded pauses with end_time == start_time.
+        // Only a real completion may create or upgrade a history entry.
+        if (completed == null) continue;
+        final old = await db.focusSessionCollections.getBySessionId(id);
+        if (old != null && old.userId != uid) continue;
+        if (old?.completedAt?.isAfter(completed) == true) continue;
+        final started =
+            _parseDt(row['start_time']) ?? _parseDt(row['created_at']);
+        final focus = row['is_focus_session'] as bool? ?? true;
+        final minutes = row['duration_minutes'] as int? ?? 0;
+        final task = row['task_id'] as String?;
+        if (old != null &&
+            old.completedAt == completed &&
+            old.timerStatus == TimerStatus.completed &&
+            old.startedAt == started &&
+            old.isFocusSession == focus &&
+            old.durationMinutes == minutes &&
+            old.taskId == task &&
+            !old.pendingSync) {
+          continue;
+        }
+        await db.focusSessionCollections.put(
+          FocusSessionCollection(
+            id: old?.id ?? Isar.autoIncrement,
+            sessionId: id,
+            userId: uid,
+            taskId: task,
+            durationMinutes: minutes,
+            remainingSeconds: 0,
+            timerStatus: TimerStatus.completed,
+            completedAt: completed,
+            startedAt: started,
+            isFocusSession: focus,
+          ),
+        );
+        types[id] = focus;
+      }
+    });
+    if (types.isEmpty) return;
+    onSessionsChanged?.call();
+    // Keep legacy readers compatible. Isar is authoritative for new rows.
+    final prefs = AccountPreferences(
+      await SharedPreferences.getInstance(),
+      uid,
+    );
+    for (final entry in types.entries) {
+      await prefs.setSessionType(entry.key, entry.value);
+    }
+  }
+
+  Future<void> pushPending(String uid) {
+    if (_disposed || uid.isEmpty) return Future.value();
+    final active = _uploads[uid];
+    if (active != null) {
+      _queued.add(uid);
+      return active;
+    }
+    return _uploads[uid] = _flush(uid).whenComplete(() {
+      _uploads.remove(uid);
+    });
+  }
+
+  Future<void> _flush(String uid) async {
+    do {
+      _queued.remove(uid);
+      final db = _store.isar;
+      final tasks = await db.taskCollections
+          .where()
+          .userIdEqualTo(uid)
+          .filter()
+          .pendingSyncEqualTo(true)
+          .findAll();
+      for (final task in tasks) {
+        if (_disposed) return;
+        try {
+          await _cloud
+              .upsertTask(_taskJson(task))
+              .timeout(const Duration(seconds: 10));
+          if (_disposed) return;
+          await db.writeTxn(() async {
+            final current = await db.taskCollections.get(task.id);
+            if (current == null ||
+                current.userId != uid ||
+                current.taskId != task.taskId ||
+                current.updatedAt != task.updatedAt ||
+                !current.pendingSync) {
+              return;
+            }
+            current.pendingSync = false;
+            await db.taskCollections.put(current);
+          });
+        } on CloudConflict catch (conflict) {
+          await mergeTasks(uid, [conflict.current]);
+        } on PostgrestException {
+          // One rejected row must not starve unrelated pending edits.
+          continue;
+        } on Exception {
+          // Never clear a failed upload. Retry on resume, reconnect or refresh.
+          break;
+        }
+      }
+      final sessions = await db.focusSessionCollections
+          .where()
+          .userIdEqualTo(uid)
+          .filter()
+          .pendingSyncEqualTo(true)
+          .completedAtIsNotNull()
+          .timerStatusEqualTo(TimerStatus.completed)
+          .findAll();
+      for (final session in sessions) {
+        if (_disposed) return;
+        try {
+          await _cloud
+              .upsertSession(_sessionJson(session))
+              .timeout(const Duration(seconds: 10));
+          if (_disposed) return;
+          await db.writeTxn(() async {
+            final current = await db.focusSessionCollections.get(session.id);
+            if (current == null ||
+                current.userId != uid ||
+                current.sessionId != session.sessionId ||
+                current.completedAt != session.completedAt ||
+                !current.pendingSync) {
+              return;
+            }
+            current.pendingSync = false;
+            await db.focusSessionCollections.put(current);
+          });
+        } on CloudConflict catch (conflict) {
+          await mergeSessions(uid, [conflict.current]);
+        } on PostgrestException {
+          continue;
+        } on Exception {
+          break;
+        }
+      }
+    } while (!_disposed && _queued.contains(uid));
+  }
+
+  static CloudRow _taskJson(TaskCollection row) => {
+    'id': row.taskId,
+    'user_id': row.userId,
+    'title': row.deletedAt == null ? row.title : '',
+    'description': row.deletedAt == null ? row.description : '',
+    'is_completed': row.isCompleted,
+    'priority': row.priority.index,
+    'estimated_duration_minutes': row.estimatedDurationMinutes,
+    'sort_order': 0,
+    'created_at': row.createdAt.toUtc().toIso8601String(),
+    'updated_at': row.updatedAt!.toUtc().toIso8601String(),
+    'deleted_at': row.deletedAt?.toUtc().toIso8601String(),
+  };
+
+  static CloudRow _sessionJson(FocusSessionCollection row) {
+    final end = row.completedAt!.toUtc();
+    final start =
+        row.startedAt?.toUtc() ??
+        end.subtract(Duration(minutes: row.durationMinutes));
+    return {
+      'id': row.sessionId,
+      'user_id': row.userId,
+      'task_id': row.taskId,
+      'duration_minutes': row.durationMinutes,
+      'is_focus_session': row.isFocusSession ?? true,
+      'start_time': start.toIso8601String(),
+      'created_at': start.toIso8601String(),
+      'end_time': end.toIso8601String(),
+      'completed_at': end.toIso8601String(),
+    };
+  }
 }

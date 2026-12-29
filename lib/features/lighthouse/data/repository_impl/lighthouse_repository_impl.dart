@@ -1,9 +1,9 @@
+import 'package:clock/clock.dart';
+import 'package:focus_lighthouse/core/domain/focus_calendar.dart';
+import 'package:focus_lighthouse/core/storage/completed_sessions.dart';
 import 'package:isar_community/isar.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:focus_lighthouse/core/storage/focus_session_collection.dart';
 import 'package:focus_lighthouse/core/storage/isar_service.dart';
 import 'package:focus_lighthouse/core/storage/lighthouse_collection.dart';
-import 'package:focus_lighthouse/core/domain/entities/focus_session_entity.dart';
 import 'package:focus_lighthouse/features/lighthouse/domain/entities/achievement_entity.dart';
 import 'package:focus_lighthouse/features/lighthouse/domain/entities/lighthouse_entity.dart';
 import 'package:focus_lighthouse/features/lighthouse/domain/repository/lighthouse_repository.dart';
@@ -69,58 +69,18 @@ class LighthouseRepositoryImpl implements LighthouseRepository {
   }
 
   @override
-  Future<void> ensureState({
-    required String userId,
-    required LighthouseEntity state,
-  }) async {
-    final existing = await _isar.lighthouseCollections
-        .where()
-        .userIdEqualTo(userId)
-        .findFirst();
-
-    if (existing != null) {
-      final updated = LighthouseCollection(
-        id: existing.id,
-        userId: userId,
-        totalFocusSeconds: state.totalFocusSeconds,
-        currentStreak: state.currentStreak,
-        longestStreak: state.longestStreak,
-        unlockedAchievementIds: state.unlockedAchievementIds,
-      );
-      await _isar.writeTxn(() async {
-        await _isar.lighthouseCollections.put(updated);
-      });
-    } else {
-      final created = LighthouseCollection(
-        userId: userId,
-        totalFocusSeconds: state.totalFocusSeconds,
-        currentStreak: state.currentStreak,
-        longestStreak: state.longestStreak,
-        unlockedAchievementIds: state.unlockedAchievementIds,
-      );
-      await _isar.writeTxn(() async {
-        await _isar.lighthouseCollections.put(created);
-      });
-    }
-  }
-
-  @override
   Future<FocusSessionSummary> getFocusSessionSummary({
     required String userId,
   }) async {
-    final allCompleted = await _isar.focusSessionCollections
-        .where()
-        .userIdEqualTo(userId)
-        .filter()
-        .timerStatusEqualTo(TimerStatus.completed)
-        .findAll();
-
-    // Read isFocusSession flags from SharedPreferences
-    final prefs = await SharedPreferences.getInstance();
-
-    final now = DateTime.now();
-    final todayStart = DateTime(now.year, now.month, now.day);
-    final weekAgo = todayStart.subtract(const Duration(days: 6));
+    final now = clock.now();
+    final allCompleted = await completedSessions(
+      _isarService,
+      userId: userId,
+      through: now,
+    );
+    final todayStart = localDay(now);
+    final weekAgo = localDay(todayStart, -6);
+    final completedDates = <DateTime>{};
 
     bool hasDeep = false;
     bool hasEarly = false;
@@ -130,10 +90,6 @@ class LighthouseRepositoryImpl implements LighthouseRepository {
     int focusCompletedCount = 0;
 
     for (final session in allCompleted) {
-      // Only count focus sessions (not simple timer)
-      final isFocus = prefs.getBool('session_type_${session.sessionId}') ?? true;
-      if (!isFocus) continue;
-
       focusCompletedCount++;
       totalFocusSeconds += session.durationMinutes * 60;
       if (session.durationMinutes >= 50) {
@@ -150,35 +106,13 @@ class LighthouseRepositoryImpl implements LighthouseRepository {
         hasLate = true;
       }
 
-      if (completedAt.isAfter(weekAgo)) {
+      completedDates.add(localDay(completedAt));
+      if (!completedAt.isBefore(weekAgo)) {
         weeklyCount++;
       }
     }
 
-    // Streak is calculated from focus-only sessions already filtered above
-    // but we need ALL focus sessions dates for streak, so re-iterate
-    int streak = 0;
-    final completedDates = <String>{};
-    for (final session in allCompleted) {
-      final isFocus = prefs.getBool('session_type_${session.sessionId}') ?? true;
-      if (!isFocus) continue;
-      final completedAt = session.completedAt;
-      if (completedAt == null) continue;
-      final key =
-          '${completedAt.year}-${completedAt.month.toString().padLeft(2, '0')}-${completedAt.day.toString().padLeft(2, '0')}';
-      completedDates.add(key);
-    }
-
-    for (int i = 0; i < 365; i++) {
-      final date = todayStart.subtract(Duration(days: i));
-      final key =
-          '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
-      if (completedDates.contains(key)) {
-        streak++;
-      } else {
-        break;
-      }
-    }
+    final streaks = focusStreaks(completedDates, today: now);
 
     return FocusSessionSummary(
       completedCount: focusCompletedCount,
@@ -186,7 +120,9 @@ class LighthouseRepositoryImpl implements LighthouseRepository {
       hasDeepSession: hasDeep,
       hasEarlySession: hasEarly,
       hasLateSession: hasLate,
-      currentStreak: streak,
+      currentStreak: streaks.currentStreak,
+      bestStreak: streaks.bestStreak,
+      hasFocusedToday: completedDates.contains(todayStart),
       weeklyCount: weeklyCount,
     );
   }
@@ -200,7 +136,7 @@ class LighthouseRepositoryImpl implements LighthouseRepository {
 
     return AchievementEntity.definitions.map((def) {
       if (allUnlocked.contains(def.id)) {
-        return def.copyWith(isUnlocked: true, unlockedAt: DateTime.now());
+        return def.copyWith(isUnlocked: true, unlockedAt: clock.now());
       }
       return def;
     }).toList();

@@ -1,9 +1,6 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:focus_lighthouse/core/localization/app_localizations.dart';
-import 'package:focus_lighthouse/core/services/platform/fortress_platform_provider.dart';
 import 'package:focus_lighthouse/core/providers/settings_defaults.dart';
 import 'package:focus_lighthouse/features/focus/domain/entities/focus_session_entity.dart';
 import 'package:focus_lighthouse/features/focus/presentation/providers/focus_provider.dart';
@@ -39,82 +36,59 @@ class FocusPage extends ConsumerStatefulWidget {
 }
 
 class _FocusPageState extends ConsumerState<FocusPage> {
-  int _selectedMinutes = 25;
-  bool _isIdle = true;
+  // Null only while the custom field is empty or outside its allowed range.
+  int? _selectedMinutes;
 
-  /// 监听堡垒系统悬浮窗的 EventChannel — 当用户在悬浮窗中强制结束时
-  /// 触发后续的计时停止和页面返回。
-  StreamSubscription<dynamic>? _fortressSub;
+  int get _defaultMinutes =>
+      widget.initialDurationMinutes ?? ref.read(focusPresetMinutesProvider);
+
+  void _startSession() {
+    final minutes = _selectedMinutes;
+    if (minutes == null) return;
+    ref.read(focusProvider.notifier).startSession(
+      durationMinutes: minutes,
+      taskId: widget.taskId,
+      isFocusSession: widget.isFocusSession,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant FocusPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.taskId != widget.taskId ||
+        oldWidget.initialDurationMinutes != widget.initialDurationMinutes) {
+      _selectedMinutes = _defaultMinutes;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    if (widget.initialDurationMinutes != null) {
-      _selectedMinutes = widget.initialDurationMinutes!;
-    }
-    // Auto-reset completed sessions when entering the page
-    final session = ref.read(focusProvider).valueOrNull;
-    if (session?.timerStatus == TimerStatus.completed) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        ref.read(focusProvider.notifier).resetSession();
-      });
-    }
-
-    // —— 监听堡垒系统悬浮窗事件 ——
-    // 0  = 倒计时完成
-    // -1 = 用户强制结束
-    const fortressChannel = EventChannel('com.example.focus_lighthouse/fortressTimerTick');
-    _fortressSub = fortressChannel.receiveBroadcastStream().listen((data) {
-      if (data is int) {
-        if (data == -1) {
-          // 强制结束 → 立即停止计时并返回任务页
-          _onFortressAborted();
-        } else if (data == 0 && mounted) {
-          // Skip if group flow active — break handled by overlay controller
-          if (!ref.read(groupFlowProvider).isActive) {
-            ref.read(fortressPlatformProvider).stopFortress();
-          }
-          if (widget.onSessionEnded != null) {
-            widget.onSessionEnded!();
-          }
-        }
-      }
-    });
-  }
-
-  void _onFortressAborted() {
-    // Cancel group flow if active — user explicitly chose to exit.
-    // Must happen before stopFortress so the overlay controller can
-    // clean up the break timer subscription properly.
-    final flow = ref.read(groupFlowProvider);
-    if (flow.isActive) {
-      ref.read(groupFlowProvider.notifier).cancel();
-    }
-    // 停止堡垒系统悬浮窗
-    ref.read(fortressPlatformProvider).stopFortress();
-    // 立即停止 Flutter 端计时器并重置
-    if (mounted) {
-      ref.read(focusProvider.notifier).resetSession();
-      _isIdle = true;
-      setState(() {});
-    }
-    // 返回任务页
-    if (mounted && widget.onSessionEnded != null) {
-      widget.onSessionEnded!();
-    }
-  }
-
-  @override
-  void dispose() {
-    _fortressSub?.cancel();
-    try { ref.read(fortressPlatformProvider).stopFortress(); } catch (_) {}
-    super.dispose();
+    _selectedMinutes = _defaultMinutes;
   }
 
   @override
   Widget build(BuildContext context) {
     final loc = ref.watch(appLocalizationsProvider);
     final asyncSession = ref.watch(focusProvider);
+    final flow = ref.watch(groupFlowProvider);
+    ref.listen(focusPresetMinutesProvider, (_, next) {
+      if (widget.initialDurationMinutes == null) {
+        setState(() => _selectedMinutes = next);
+      }
+    });
+    ref.listen(focusProvider, (previous, next) {
+      if (next.asData?.value.timerStatus != TimerStatus.idle) return;
+      _selectedMinutes = _defaultMinutes;
+      final old = previous?.asData?.value;
+      if (old == null || old.timerStatus == TimerStatus.idle ||
+          old.taskId != widget.taskId || widget.onSessionEnded == null) {
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onSessionEnded?.call();
+      });
+    });
 
     return AppBackground(
       child: Scaffold(
@@ -150,37 +124,30 @@ class _FocusPageState extends ConsumerState<FocusPage> {
         ),
         data: (session) {
           final isIdle = session.timerStatus == TimerStatus.idle;
-          debugPrint('[focus] BUILD isIdle=$isIdle _isIdle=$_isIdle '
-              'remaining=${session.remainingSeconds} status=${session.timerStatus}');
-
-          if (isIdle && !_isIdle) {
-            // Timer was reset externally; sync local state.
-            _isIdle = true;
-          }
-
+          final inBreak = isIdle && flow.phase == FlowState.break_;
           return SafeArea(
             child: Center(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.only(top: 200, left: 24, right: 24),
+                padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    if (isIdle && _isIdle) ...[
+                    if (inBreak) ...[
+                      TimerDisplay(
+                        label: flow.isPaused ? loc.breakLabel : loc.breakTime,
+                        remainingSeconds: flow.breakRemainingSeconds,
+                        totalSeconds: flow.breakDurationMinutes * 60,
+                        loc: loc,
+                      ),
+                    ] else if (isIdle) ...[
                       // ── Idle: show duration picker (only from timer page) ──
                       if (widget.initialDurationMinutes == null)
                         DurationPicker(
-                          initialMinutes:
-                              ref.read(focusPresetMinutesProvider),
-                          onChanged: (m) => _selectedMinutes = m,
+                          key: ValueKey((widget.taskId, _defaultMinutes)),
+                          initialMinutes: _selectedMinutes,
+                          onChanged: (m) => setState(() => _selectedMinutes = m),
                           loc: loc,
-                          onSubmitted: () {
-                            _isIdle = false;
-                            ref.read(focusProvider.notifier).startSession(
-                              durationMinutes: _selectedMinutes,
-                              taskId: widget.taskId,
-                              isFocusSession: widget.isFocusSession,
-                            );
-                          },
+                          onSubmitted: _startSession,
                         )
                       else ...[
                         Text(
@@ -202,6 +169,7 @@ class _FocusPageState extends ConsumerState<FocusPage> {
                     ] else ...[
                       // ── Active/completed: show timer display ──
                       TimerDisplay(
+                        label: flow.phase == FlowState.focus ? loc.focus : null,
                         remainingSeconds: session.remainingSeconds,
                         totalSeconds: session.durationMinutes * 60,
                         loc: loc,
@@ -209,16 +177,12 @@ class _FocusPageState extends ConsumerState<FocusPage> {
                     ],
                     const SizedBox(height: 48),
                     FocusControlButtons(
-                      timerStatus: session.timerStatus,
+                      timerStatus: inBreak
+                          ? (flow.isPaused ? TimerStatus.paused : TimerStatus.running)
+                          : session.timerStatus,
                       loc: loc,
-                      onStart: () {
-                        _isIdle = false;
-                        ref.read(focusProvider.notifier).startSession(
-                              durationMinutes: _selectedMinutes,
-                              taskId: widget.taskId,
-                              isFocusSession: widget.isFocusSession,
-                            );
-                      },
+                      canStart: _selectedMinutes != null,
+                      onStart: _startSession,
                       onPause: () {
                         ref.read(focusProvider.notifier).pauseSession();
                       },
@@ -226,6 +190,7 @@ class _FocusPageState extends ConsumerState<FocusPage> {
                         ref.read(focusProvider.notifier).resumeSession();
                       },
                       onReset: () {
+                        if (inBreak) ref.read(groupFlowProvider.notifier).cancel();
                         ref.read(focusProvider.notifier).resetSession();
                       },
                     ),

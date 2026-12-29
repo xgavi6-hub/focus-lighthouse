@@ -4,9 +4,9 @@ import 'package:focus_lighthouse/core/localization/app_localizations.dart';
 /// A compact duration picker shown before starting a focus session.
 /// Displays quick preset buttons plus a custom minute input.
 class DurationPicker extends StatefulWidget {
-  final int initialMinutes;
+  final int? initialMinutes;
   final List<int> presets;
-  final ValueChanged<int> onChanged;
+  final ValueChanged<int?> onChanged;
   final AppLocalizations loc;
   final VoidCallback? onSubmitted;
 
@@ -24,17 +24,15 @@ class DurationPicker extends StatefulWidget {
 }
 
 class _DurationPickerState extends State<DurationPicker> {
-  late int _selectedMinutes;
   final _customController = TextEditingController();
   bool _isCustom = false;
 
   @override
   void initState() {
     super.initState();
-    _selectedMinutes = widget.initialMinutes;
-    if (!widget.presets.contains(_selectedMinutes)) {
+    if (!widget.presets.contains(widget.initialMinutes)) {
       _isCustom = true;
-      _customController.text = _selectedMinutes.toString();
+      _customController.text = widget.initialMinutes?.toString() ?? '';
     }
   }
 
@@ -46,7 +44,6 @@ class _DurationPickerState extends State<DurationPicker> {
 
   void _selectPreset(int minutes) {
     setState(() {
-      _selectedMinutes = minutes;
       _isCustom = false;
       _customController.clear();
     });
@@ -54,15 +51,16 @@ class _DurationPickerState extends State<DurationPicker> {
   }
 
   void _selectCustom() {
+    if (_isCustom) return;
     setState(() => _isCustom = true);
+    _applyCustom(_customController.text);
   }
 
   void _applyCustom(String value) {
     final parsed = int.tryParse(value);
-    if (parsed != null && parsed > 0 && parsed <= 180) {
-      _selectedMinutes = parsed;
-      widget.onChanged(parsed);
-    }
+    widget.onChanged(
+      parsed != null && parsed > 0 && parsed <= 180 ? parsed : null,
+    );
   }
 
   @override
@@ -87,7 +85,7 @@ class _DurationPickerState extends State<DurationPicker> {
           alignment: WrapAlignment.center,
           children: [
             ...widget.presets.map((m) {
-              final isSelected = !_isCustom && _selectedMinutes == m;
+              final isSelected = !_isCustom && widget.initialMinutes == m;
               return _PresetChip(
                 label: '$m ${widget.loc.minAbbr}',
                 isSelected: isSelected,
@@ -132,11 +130,14 @@ class _DurationPickerState extends State<DurationPicker> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        widget.loc.minutesRangeHint,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurface
-                              .withValues(alpha: 0.5),
+                      Flexible(
+                        child: Text(
+                          widget.loc.minutesRangeHint,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurface.withValues(
+                              alpha: 0.5,
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -147,7 +148,9 @@ class _DurationPickerState extends State<DurationPicker> {
 
         const SizedBox(height: 12),
         Text(
-          '$_selectedMinutes ${widget.loc.minAbbr}',
+          widget.initialMinutes == null
+              ? '—'
+              : '${widget.initialMinutes} ${widget.loc.minAbbr}',
           style: theme.textTheme.headlineSmall?.copyWith(
             fontWeight: FontWeight.bold,
             color: theme.colorScheme.primary,

@@ -20,8 +20,7 @@ import android.os.CountDownTimer
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.os.VibrationEffect
-import android.os.Vibrator
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputType
 import android.util.Log
@@ -47,12 +46,17 @@ class FortressOverlayService : Service() {
 
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
-    private var countDownTimer: CountDownTimer? = null
+    private val tickHandler = Handler(Looper.getMainLooper())
+    private val tick = Runnable { renderCountdown() }
+    private var request: OverlayRequest? = null
+    private val isPaused get() = request?.countdown?.isPaused == true
+    private var statusText: TextView? = null
     private var timerText: TextView? = null
     private var remainingSeconds: Int = 0
     private var foregroundChecker: Handler? = null
     private var hideRequested = false
     private var isBreakMode = false
+    private var pauseButton: Button? = null
 
     // ── Exit state machine ──
     private var exState = "LOCKED" // LOCKED | EXIT_1 | EXIT_2 | EXIT_3
@@ -60,6 +64,7 @@ class FortressOverlayService : Service() {
     private var exStepSeconds = 3
     private var exStepBtn: Button? = null      // the "confirm" button
     private var exPwdField: EditText? = null
+    private var verifyingPin = false
     private var exPwdError: TextView? = null
     private var exCard1: View? = null  // step 1 view
     private var exCard2: View? = null  // step 2 view
@@ -75,8 +80,6 @@ class FortressOverlayService : Service() {
         private const val PREFS_NAME = "fortress_exit"
         private const val KEY_EXIT_COUNT = "exitCount"
         private const val KEY_EXIT_DAY = "exitDay" // yyyyMMdd
-        private const val KEY_PASSWORD = "exitPassword"
-        private const val DEFAULT_PIN = "0000"
         private const val MAX_EXITS_PER_DAY = 3
         private const val TAG_PROGRESS = 0x7F010001
 
@@ -84,25 +87,37 @@ class FortressOverlayService : Service() {
         private var endedSink: EventChannel.EventSink? = null
         private var whitelist: List<String> = emptyList()
 
+        // Service startup is asynchronous. Retain any pause requested between
+        // startForegroundService and onStartCommand on the main thread.
+        private var activeService: java.lang.ref.WeakReference<FortressOverlayService>? = null
+        private var latest: OverlayRequest? = null
+        private var generation = 0L
+
+        fun setGroupTimerPaused(paused: Boolean, isBreak: Boolean) {
+            val request = latest ?: return
+            if (request.isBreak != isBreak || !request.canPause) return
+            request.countdown.setPaused(paused, SystemClock.elapsedRealtime())
+            val service = activeService?.get() ?: return
+            if (service.request === request) service.renderCountdown()
+        }
+
         fun setTimerSink(sink: EventChannel.EventSink?) {
             timerSink = sink
         }
 
-        fun start(
-            context: Context,
-            durationMinutes: Int,
-            whitelist: List<String>,
-            timerSink: EventChannel.EventSink?,
-            endedSink: EventChannel.EventSink?,
-            locale: String = Locale.getDefault().language,
-        ) {
-            Log.d(TAG, "SERVICE.start() duration=$durationMinutes whitelist=$whitelist locale=$locale")
-            Companion.whitelist = whitelist
-            Companion.timerSink = timerSink
-            Companion.endedSink = endedSink
+        fun setEndedSink(sink: EventChannel.EventSink?) {
+            endedSink = sink
+        }
 
+        internal fun start(
+            context: Context,
+            request: OverlayRequest,
+            whitelist: List<String>,
+            locale: String,
+        ) {
+            val token = generation + 1
             val intent = Intent(context, FortressOverlayService::class.java).apply {
-                putExtra("durationMinutes", durationMinutes)
+                putExtra("requestId", token)
                 putExtra("locale", locale)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -110,9 +125,15 @@ class FortressOverlayService : Service() {
             } else {
                 context.startService(intent)
             }
+            // All calls run on the main thread. Register only accepted starts.
+            generation = token
+            latest = request
+            Companion.whitelist = whitelist
         }
 
-        fun stop(context: Context) {
+        fun stop(context: Context, isBreak: Boolean) {
+            if (latest?.isBreak != isBreak) return
+            latest = null
             context.stopService(Intent(context, FortressOverlayService::class.java))
         }
     }
@@ -121,7 +142,6 @@ class FortressOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        Log.d(TAG, "SERVICE.onCreate()")
         createNotificationChannel()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -140,14 +160,27 @@ class FortressOverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val isBreak = intent?.getBooleanExtra("isBreak", false) ?: false
-        val durationMinutes = intent?.getIntExtra("durationMinutes", 25) ?: 25
-        val locale = intent?.getStringExtra("locale") ?: Locale.getDefault().language
-        appLocale = locale
-        Log.d(TAG, "SERVICE.onStartCommand() isBreak=$isBreak duration=$durationMinutes locale=$appLocale")
+        val next = latest
+        if (intent == null || next == null) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        if (intent.getLongExtra("requestId", -1) != generation) return START_NOT_STICKY
+        appLocale = intent.getStringExtra("locale") ?: Locale.getDefault().language
         try {
-            remainingSeconds = durationMinutes * 60
-            isBreakMode = isBreak
+            activeService = java.lang.ref.WeakReference(this)
+            tickHandler.removeCallbacks(tick)
+            exStepTimer?.cancel()
+            foregroundChecker?.removeCallbacksAndMessages(null)
+            removeOverlay()
+            pauseButton = null
+            timerText = null
+            statusText = null
+            hideRequested = false
+            request = next
+            isBreakMode = next.isBreak
+            next.countdown.update(SystemClock.elapsedRealtime())
+            remainingSeconds = next.countdown.remainingSeconds
 
             val notification = buildNotification()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -157,27 +190,29 @@ class FortressOverlayService : Service() {
                 startForeground(NOTIFICATION_ID, notification)
             }
 
-            if (!isBreak) {
+            if (!isBreakMode && remainingSeconds > 0) {
                 createOverlay()
                 startForegroundAppChecker()
             }
-            startCountdown()
+            renderCountdown()
         } catch (e: Exception) {
-            Log.e(TAG, "SERVICE.onStartCommand() CRASH: ${e.message}", e)
+            Log.e(TAG, "Could not start overlay service")
             stopSelf()
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {
-        Log.d(TAG, "SERVICE.onDestroy()")
-        countDownTimer?.cancel()
+        tickHandler.removeCallbacks(tick)
         exStepTimer?.cancel()
         foregroundChecker?.removeCallbacksAndMessages(null)
         removeOverlay()
-        Companion.endedSink?.success(Unit)
-        Companion.timerSink = null
-        Companion.endedSink = null
+        if (request === latest) latest = null
+        if (activeService?.get() === this) {
+            activeService = null
+            if (!isBreakMode) Companion.endedSink?.success(true)
+        }
+        request = null
         super.onDestroy()
     }
 
@@ -197,7 +232,7 @@ class FortressOverlayService : Service() {
     private fun updateBreakNotification(mins: Int, secs: Int) {
         val largeIcon = BitmapFactory.decodeResource(resources, R.drawable.ic_notification)
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(loc("休息中", "Rest Time"))
+            .setContentTitle(if (isPaused) loc("休息已暂停", "Break paused") else loc("休息中", "Rest Time"))
             .setContentText(loc("${mins} 分 ${secs} 秒后进入下一次专注", "${mins} min ${secs}s until next focus"))
             .setSmallIcon(R.drawable.ic_notification)
             .setLargeIcon(largeIcon)
@@ -224,7 +259,7 @@ class FortressOverlayService : Service() {
 
     private fun createOverlay() {
         if (overlayView != null) {
-            try { windowManager?.removeViewImmediate(overlayView) } catch (_: Throwable) {}
+            try { windowManager?.removeViewImmediate(overlayView) } catch (_: IllegalArgumentException) { Log.w(TAG, "Overlay is no longer attached") }
             overlayView = null
         }
         exState = "LOCKED"
@@ -247,20 +282,26 @@ class FortressOverlayService : Service() {
         }
 
         // "专注中" label — like Flutter's "DEEP FOCUS"
-        val statusText = TextView(ctx).apply {
-            text = loc("专注中", "DEEP FOCUS")
+        statusText = TextView(ctx).apply {
+            text = if (isPaused) loc("已暂停", "PAUSED") else loc("专注中", "DEEP FOCUS")
             textSize = 12f; setTextColor(Color.parseColor("#44FFFFFF"))
             setLetterSpacing(0.3f)
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, 16)
         }
-        (normalCard as LinearLayout).addView(statusText)
+        (normalCard as LinearLayout).addView(statusText!!)
 
         // Giant countdown — monospace gold, matching Flutter
         timerText = TextView(ctx).apply {
             val m = remainingSeconds / 60; val s = remainingSeconds % 60
             text = String.format("%02d:%02d", m, s)
             textSize = 72f
+            maxLines = 1
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                setAutoSizeTextTypeUniformWithConfiguration(
+                    20, 72, 1, android.util.TypedValue.COMPLEX_UNIT_SP,
+                )
+            }
             setTextColor(Color.parseColor("#FFB74D"))
             typeface = Typeface.MONOSPACE
             setLetterSpacing(0.05f)
@@ -273,7 +314,7 @@ class FortressOverlayService : Service() {
         val progressBar = android.widget.ProgressBar(
             ctx, null, android.R.attr.progressBarStyleHorizontal
         ).apply {
-            max = (remainingSeconds.coerceAtLeast(1) * 60)
+            max = request?.countdown?.totalSeconds ?: remainingSeconds.coerceAtLeast(1)
             progress = remainingSeconds
             layoutParams = LinearLayout.LayoutParams(260, 6).apply {
                 gravity = Gravity.CENTER
@@ -291,6 +332,21 @@ class FortressOverlayService : Service() {
             setPadding(0, 0, 0, 64)
         }
         (normalCard as LinearLayout).addView(subText)
+
+        if (request?.canPause == true) {
+            val button = Button(ctx).apply {
+                text = if (isPaused) loc("继续", "Resume") else loc("暂停", "Pause")
+                // The Flutter session owns the pause state, including for a group.
+                setOnClickListener {
+                    val active = request ?: return@setOnClickListener
+                    if (active === latest) {
+                        Companion.timerSink?.success(active.event(if (isPaused) -3 else -2))
+                    }
+                }
+            }
+            pauseButton = button
+            (normalCard as LinearLayout).addView(button)
+        }
 
         // Minimal exit button at bottom
         val exitBtn = Button(ctx).apply {
@@ -357,9 +413,8 @@ class FortressOverlayService : Service() {
 
         try {
             windowManager?.addView(overlayView, params)
-            Log.d(TAG, "addView SUCCESS (exit-state full-screen)")
-        } catch (e: Throwable) {
-            Log.e(TAG, "addView FAILED", e)
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not attach overlay")
         }
     }
 
@@ -437,6 +492,7 @@ class FortressOverlayService : Service() {
         card.addView(msg)
 
         exPwdField = EditText(ctx).apply {
+            filters = arrayOf(android.text.InputFilter.LengthFilter(4))
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
             setTextColor(Color.WHITE); setBackgroundColor(Color.parseColor("#333333"))
             setPadding(24, 12, 24, 12); gravity = Gravity.CENTER
@@ -476,7 +532,6 @@ class FortressOverlayService : Service() {
     // ── Exit state machine ──
 
     private fun enterExitFlow() {
-        Log.d(TAG, "EXIT: enterExitFlow() limit=$hasExitedToday")
         if (hasExitedToday) {
             // Show max-limit toast in normal card
             timerText?.text = loc("今日退出次数已达上限", "Max exits reached for today")
@@ -494,7 +549,6 @@ class FortressOverlayService : Service() {
         exState = state
         exStepTimer?.cancel()
         exStepSeconds = 3
-        Log.d(TAG, "EXIT: showExitStep $state")
 
         // Hide ALL cards — no animation, instant
         normalCard?.visibility = View.GONE
@@ -544,7 +598,6 @@ class FortressOverlayService : Service() {
                 exStepTimer = object : CountDownTimer(3000, 1000) {
                     override fun onTick(millisUntilFinished: Long) {}
                     override fun onFinish() {
-                        Log.d(TAG, "EXIT: 6s expired → resetToLocked")
                         resetToLocked()
                     }
                 }.start()
@@ -606,11 +659,10 @@ class FortressOverlayService : Service() {
             val params = overlayView?.layoutParams as? WindowManager.LayoutParams
             params?.flags = flags
             windowManager?.updateViewLayout(overlayView, params)
-        } catch (_: Throwable) {}
+        } catch (_: IllegalArgumentException) { Log.w(TAG, "Overlay is no longer attached") }
     }
 
     private fun resetToLocked() {
-        Log.d(TAG, "EXIT: resetToLocked")
         allowKeyboardFocus(false)
         exStepTimer?.cancel()
         exState = "LOCKED"
@@ -622,30 +674,30 @@ class FortressOverlayService : Service() {
     }
 
     private fun verifyPassword() {
-        val input = exPwdField?.text?.toString() ?: ""
-        // Read password from prefs, default "0000"
-        val stored = prefs?.getString(KEY_PASSWORD, DEFAULT_PIN) ?: DEFAULT_PIN
-
-        if (input == stored) {
-            Log.d(TAG, "EXIT: password correct — aborting session")
-            doAbortExit()
-        } else {
-            Log.d(TAG, "EXIT: password WRONG")
-            exPwdError?.text = loc("密码错误", "Wrong password")
+        if (verifyingPin || exState != "EXIT_3") return
+        val field = exPwdField ?: return
+        val input = field.text.toString()
+        field.setText("")
+        verifyingPin = true
+        ExitPinStore.verify(this, input) { ok ->
+            verifyingPin = false
+            if (exState != "EXIT_3" || field !== exPwdField || overlayView == null ||
+                request !== latest || remainingSeconds <= 0) return@verify
+            if (ok == true) {
+                doAbortExit()
+                return@verify
+            }
+            exPwdError?.text = if (ok == null) loc("无法验证密码，请重试", "Cannot verify PIN. Try again.")
+                else loc("密码错误", "Wrong password")
             exPwdError?.visibility = View.VISIBLE
-            exPwdField?.setText("")
-            // Vibrate
-            try {
-                val v = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                v?.vibrate(VibrationEffect.createOneShot(200, VibrationEffect.DEFAULT_AMPLITUDE))
-            } catch (_: Throwable) {}
+            field.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
         }
     }
 
     private fun doAbortExit() {
         allowKeyboardFocus(false)
         exStepTimer?.cancel()
-        countDownTimer?.cancel()
+        tickHandler.removeCallbacks(tick)
         foregroundChecker?.removeCallbacksAndMessages(null)
 
         // Increment daily exit count
@@ -658,10 +710,9 @@ class FortressOverlayService : Service() {
             ?.apply()
 
         // Signal aborted to Flutter
-        Companion.timerSink?.success(-1) // -1 = aborted
-        Companion.endedSink?.success(Unit)
+        latest = null
+        request?.let { Companion.timerSink?.success(it.event(-1)) }
 
-        Log.d(TAG, "EXIT: doAbortExit count=$count")
         removeOverlay()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -670,42 +721,42 @@ class FortressOverlayService : Service() {
     private fun removeOverlay() {
         overlayView?.let {
             try { windowManager?.removeViewImmediate(it) }
-            catch (_: Throwable) {}
+            catch (_: IllegalArgumentException) { Log.w(TAG, "Overlay is no longer attached") }
         }
         overlayView = null
     }
 
     // ── Countdown ──
 
-    private fun startCountdown() {
-        countDownTimer?.cancel()
-        countDownTimer = object : CountDownTimer(remainingSeconds * 1000L, 1000L) {
-            override fun onTick(millisUntilFinished: Long) {
-                remainingSeconds = (millisUntilFinished / 1000).toInt()
-                val mins = remainingSeconds / 60
-                val secs = remainingSeconds % 60
-                timerText?.text = String.format("%02d:%02d", mins, secs)
-                val bar = timerText?.getTag(TAG_PROGRESS) as? android.widget.ProgressBar
-                bar?.progress = remainingSeconds
-                Companion.timerSink?.success(remainingSeconds)
-                // Update notification for break mode
-                if (isBreakMode) {
-                    updateBreakNotification(mins, secs)
-                }
-            }
-            override fun onFinish() {
-                Companion.timerSink?.success(0)
-                Companion.endedSink?.success(Unit)
-                stopSelf()
-            }
-        }.start()
+    private fun renderCountdown() {
+        val current = request ?: return
+        if (current !== latest) return
+        tickHandler.removeCallbacks(tick)
+        val timer = current.countdown
+        timer.update(SystemClock.elapsedRealtime())
+        remainingSeconds = timer.remainingSeconds
+        val minutes = remainingSeconds / 60
+        val seconds = remainingSeconds % 60
+        timerText?.text = String.format("%02d:%02d", minutes, seconds)
+        val bar = timerText?.getTag(TAG_PROGRESS) as? android.widget.ProgressBar
+        bar?.progress = remainingSeconds
+        statusText?.text = if (timer.isPaused) loc("已暂停", "PAUSED") else loc("专注中", "DEEP FOCUS")
+        pauseButton?.text = if (timer.isPaused) loc("继续", "Resume") else loc("暂停", "Pause")
+        if (remainingSeconds == 0) {
+            latest = null
+            Companion.timerSink?.success(current.event(0))
+            stopSelf()
+            return
+        }
+        if (isBreakMode) updateBreakNotification(minutes, seconds)
+        Companion.timerSink?.success(current.event(remainingSeconds))
+        timer.nextTickMillis?.let { tickHandler.postDelayed(tick, it) }
     }
 
     // ── Foreground app detection (UsageStatsManager) ──
 
     private fun startForegroundAppChecker() {
         if (Companion.whitelist.isEmpty()) {
-            Log.d(TAG, "FOREGROUND CHECK: whitelist empty, skipping")
             return
         }
 
@@ -715,7 +766,6 @@ class FortressOverlayService : Service() {
         } else null
 
         if (usm == null) {
-            Log.d(TAG, "FOREGROUND CHECK: UsageStatsManager not available")
             return
         }
 
@@ -730,21 +780,18 @@ class FortressOverlayService : Service() {
                     )
                     stats.maxByOrNull { it.lastTimeUsed }?.packageName
                 } catch (e: Exception) {
-                    Log.e(TAG, "FOREGROUND CHECK failed: ${e.message}")
+                    Log.w(TAG, "Foreground app check unavailable")
                     null
                 }
 
-                Log.d(TAG, "FOREGROUND: pkg=$foregroundPkg whitelist=${Companion.whitelist}")
                 val inWhitelist = foregroundPkg != null && Companion.whitelist.contains(foregroundPkg)
 
                 if (inWhitelist && !hideRequested) {
                     hideRequested = true
                     overlayView?.visibility = View.GONE
-                    Log.d(TAG, "FOREGROUND: hiding overlay — $foregroundPkg is whitelisted")
                 } else if (!inWhitelist && hideRequested) {
                     hideRequested = false
                     overlayView?.visibility = View.VISIBLE
-                    Log.d(TAG, "FOREGROUND: showing overlay — $foregroundPkg not whitelisted")
                 }
 
                 foregroundChecker?.postDelayed(this, 500)

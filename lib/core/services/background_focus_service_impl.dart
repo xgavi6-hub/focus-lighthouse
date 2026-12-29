@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:focus_lighthouse/core/services/background_focus_service.dart';
 
 class BackgroundFocusServiceImpl implements BackgroundFocusService {
@@ -11,7 +12,7 @@ class BackgroundFocusServiceImpl implements BackgroundFocusService {
     _snapshot = BackgroundTimerSnapshot(
       remainingSeconds: remainingSeconds,
       totalSeconds: totalSeconds,
-      pausedAt: DateTime.now(),
+      pausedAt: clock.now(),
     );
   }
 
@@ -30,7 +31,7 @@ class BackgroundFocusServiceImpl implements BackgroundFocusService {
   bool wouldHaveCompleted() {
     final snapshot = _snapshot;
     if (snapshot == null) return false;
-    final elapsed = DateTime.now().difference(snapshot.pausedAt).inSeconds;
+    final elapsed = clock.now().difference(snapshot.pausedAt).inSeconds;
     return elapsed >= snapshot.remainingSeconds;
   }
 
@@ -38,8 +39,8 @@ class BackgroundFocusServiceImpl implements BackgroundFocusService {
   int calculateAdjustedRemaining({required int fallbackRemaining}) {
     final snapshot = _snapshot;
     if (snapshot == null) return fallbackRemaining;
-    final elapsed = DateTime.now().difference(snapshot.pausedAt).inSeconds;
+    final elapsed = clock.now().difference(snapshot.pausedAt).inSeconds;
     final adjusted = snapshot.remainingSeconds - elapsed;
-    return adjusted.clamp(0, snapshot.totalSeconds);
+    return adjusted.clamp(0, snapshot.remainingSeconds);
   }
 }

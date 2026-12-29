@@ -307,7 +307,7 @@ class MockAiService implements AiService {
       return const AiAnalysisResult(
         productivityScore: 0,
         peakHours: [],
-        completionRate: 0,
+        completedCount: 0,
         totalFocusMinutes: 0,
         averageSessionMinutes: 0,
         summary:
@@ -336,6 +336,21 @@ class MockAiService implements AiService {
     final peakHours = hourCounts.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     final topHours = peakHours.take(3).map((e) => e.key).toList();
+
+    if (abandoned == 0) {
+      return AiAnalysisResult(
+        productivityScore: null,
+        peakHours: topHours,
+        completedCount: completed,
+        totalFocusMinutes: input.totalMinutes,
+        averageSessionMinutes: input.averageMinutes,
+        summary: input.language == 'zh'
+            ? '你完成了 $completed 次专注，共 $totalMinutes 分钟。'
+            : 'You completed $completed focus sessions totaling $totalMinutes minutes.',
+        recommendedDurationMinutes: avgMinutes.round().clamp(15, 60),
+        trendDirection: 'stable',
+      );
+    }
 
     // ── Productivity score ──
     final completedScore = (completionRate * 60).round();
@@ -383,6 +398,7 @@ class MockAiService implements AiService {
 
     return AiAnalysisResult(
       productivityScore: score,
+      completedCount: completed,
       peakHours: topHours,
       completionRate: completionRate,
       totalFocusMinutes: totalMinutes,
@@ -884,7 +900,8 @@ class MockAiService implements AiService {
       return jsonEncode({
         'productivity_score': result.productivityScore,
         'peak_hours': result.peakHours,
-        'completion_rate': result.completionRate,
+        'completed_count': result.completedCount,
+        if (result.completionRate != null) 'completion_rate': result.completionRate,
         'total_focus_minutes': result.totalFocusMinutes,
         'average_session_minutes': result.averageSessionMinutes,
         'summary': result.summary,

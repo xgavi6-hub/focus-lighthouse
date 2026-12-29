@@ -125,26 +125,8 @@ class PromptBuilder {
   // -- Analysis prompt --
 
   String buildAnalysisPrompt(AiAnalysisInput input) {
-    final sessions = input.recentSessions;
-    final completed = sessions.where((s) => s.completed).length;
-    final total = sessions.length;
-    final rate = total > 0 ? (completed / total * 100).toStringAsFixed(0) : '0';
-    final totalMin = sessions.fold<int>(0, (sum, s) => sum + s.durationMinutes);
-    final avgMin = total > 0 ? (totalMin / total).toStringAsFixed(1) : '0';
-
-    final morningComplete = sessions.where((s) => s.startedAt.hour >= 5 && s.startedAt.hour < 12).toList();
-    final afternoonComplete = sessions.where((s) => s.startedAt.hour >= 12 && s.startedAt.hour < 17).toList();
-    final eveningComplete = sessions.where((s) => s.startedAt.hour >= 17 || s.startedAt.hour < 5).toList();
-
-    final morningRate = morningComplete.isNotEmpty
-        ? (morningComplete.where((s) => s.completed).length / morningComplete.length * 100).toStringAsFixed(0)
-        : 'N/A';
-    final afternoonRate = afternoonComplete.isNotEmpty
-        ? (afternoonComplete.where((s) => s.completed).length / afternoonComplete.length * 100).toStringAsFixed(0)
-        : 'N/A';
-    final eveningRate = eveningComplete.isNotEmpty
-        ? (eveningComplete.where((s) => s.completed).length / eveningComplete.length * 100).toStringAsFixed(0)
-        : 'N/A';
+    final sessions = input.recentSessions.where((s) => s.completed).toList();
+    final avgMin = input.averageMinutes.toStringAsFixed(1);
 
     return '$_enginePersona\n\n'
         '------------------------------------------------------------\n'
@@ -154,11 +136,11 @@ class PromptBuilder {
         'Be precise. Every claim must cite a number.\n\n'
         'DATA:\n'
         '- Period: ${input.rangeStart.toIso8601String().substring(0, 10)} to ${input.rangeEnd.toIso8601String().substring(0, 10)}\n'
-        '- Total sessions: $total\n'
-        '- Completed: $completed ($rate%)\n'
-        '- Total focus time: $totalMin minutes\n'
-        '- Average session: $avgMin minutes\n'
-        '- Morning completion rate ($morningRate%) | Afternoon: ($afternoonRate%) | Evening: ($eveningRate%)\n\n'
+        '- Completed sessions: ${input.completedCount}\n'
+        '- Total focus time: ${input.totalMinutes} minutes\n'
+        '- Average completed session: $avgMin minutes\n'
+        'Only completed sessions were retained. Do not infer a success rate, '
+        'cancellations or interruptions from this history.\n\n'
         'SESSION DETAILS:\n'
         '${_formatSessionDetails(sessions)}\n\n'
         'DETECT: peak hours, procrastination, burnout risk, interruption, focus endurance, task overload.\n'
@@ -166,7 +148,6 @@ class PromptBuilder {
         'CRITICAL: Output ONLY a single JSON object. No markdown.\n\n'
         'Output format:\n'
         '{"type":"analysis","productivity_score":75,"peak_hours":[9,10,15],'
-        '"completion_rate":0.85,"total_focus_minutes":320,"average_session_minutes":28.5,'
         '"recommended_duration_minutes":25,"trend_direction":"improving",'
         '"behavior_signals":{"peak_productivity_window":"morning","procrastination_score":0.3,'
         '"burnout_risk":0.2,"interruption_count":4,"focus_endurance_minutes":28.5,'
@@ -180,7 +161,6 @@ class PromptBuilder {
   String buildInsightsPrompt(AiInsightsInput input) {
     final sessions = input.recentSessions;
     final completedCount = sessions.where((s) => s.completed).length;
-    final abandonedCount = sessions.where((s) => !s.completed).length;
     final completedSessions = sessions.where((s) => s.completed).toList();
     final avgCompletedDuration = completedSessions.isNotEmpty
         ? (completedSessions.fold<int>(0, (sum, s) => sum + s.durationMinutes) /
@@ -197,7 +177,8 @@ class PromptBuilder {
         '- Completed sessions: ${input.totalCompletedSessions}\n'
         '- Current streak: ${input.currentStreak} days\n'
         '- Best streak: ${input.bestStreak} days\n'
-        '- Completed: $completedCount | Abandoned: $abandonedCount\n'
+        '- Completed in the selected period: $completedCount\n'
+        'Only completed sessions were retained. Do not infer a success rate or cancellations.\n'
         '- Average completed session: $avgCompletedDuration min\n'
         '- Period: ${input.rangeStart.toIso8601String().substring(0, 10)} to ${input.rangeEnd.toIso8601String().substring(0, 10)}\n\n'
         'SESSION HISTORY:\n${_formatSessionDetails(sessions)}\n\n'
@@ -209,7 +190,7 @@ class PromptBuilder {
         'CRITICAL: Output ONLY a JSON array. No markdown.\n\n'
         'Output format:\n'
         '[{"id":"uid","headline":"Your 9 AM window is untouchable",'
-        '"body":"Sessions 8-10 AM have 92% completion vs 55% after 2 PM. '
+        '"body":"You completed 6 sessions at 8-10 AM and 2 after 2 PM. '
         'Protect 8:30-10:30 AM for hardest tasks.","category":"timing","priority":"high"}]'
         '${_langInstruction(input.language)}';
   }

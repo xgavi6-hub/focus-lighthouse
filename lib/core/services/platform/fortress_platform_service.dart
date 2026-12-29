@@ -50,7 +50,7 @@ class FortressPlatformService {
     await _channel.invokeMethod('startFortress', {
       'durationMinutes': durationMinutes,
       'whitelist': whitelist,
-      if (locale != null) 'locale': locale,
+      'locale': ?locale,
     });
   }
 

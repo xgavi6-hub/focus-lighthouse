@@ -10,6 +10,8 @@ class FocusSessionSummary {
   final bool hasLateSession;
   final int currentStreak;
   final int weeklyCount;
+  final int bestStreak;
+  final bool hasFocusedToday;
 
   const FocusSessionSummary({
     this.completedCount = 0,
@@ -19,16 +21,14 @@ class FocusSessionSummary {
     this.hasLateSession = false,
     this.currentStreak = 0,
     this.weeklyCount = 0,
+    this.bestStreak = 0,
+    this.hasFocusedToday = false,
   });
 }
 
 abstract class LighthouseRepository {
   Future<LighthouseEntity> getLighthouseState({required String userId});
   Future<void> saveLighthouseState({
-    required String userId,
-    required LighthouseEntity state,
-  });
-  Future<void> ensureState({
     required String userId,
     required LighthouseEntity state,
   });

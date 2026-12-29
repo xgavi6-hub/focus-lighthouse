@@ -41,6 +41,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
 
     // Java 17 desugaring
     coreLibraryDesugaring(

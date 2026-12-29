@@ -50,9 +50,9 @@ class _LighthousePageState extends ConsumerState<LighthousePage> {
     final loc = ref.watch(appLocalizationsProvider);
     final asyncLighthouse = ref.watch(lighthouseProvider);
     final asyncStats = ref.watch(statsProvider);
-    final savedToday = asyncStats.valueOrNull?.todayFocusSeconds ?? 0;
+    final savedToday = asyncStats.asData?.value.todayFocusSeconds ?? 0;
     final asyncSession = ref.watch(focusProvider);
-    final session = asyncSession.valueOrNull;
+    final session = asyncSession.asData?.value;
     final isRunning = session?.timerStatus == TimerStatus.running;
     final elapsed = session != null
         ? (session.durationMinutes * 60 - session.remainingSeconds)

@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import '../entities/achievement_entity.dart';
 import '../entities/lighthouse_entity.dart';
 import '../repository/lighthouse_repository.dart';
@@ -84,10 +86,12 @@ class LighthouseUseCase {
     if (!alreadyUnlocked.contains('night_owl') && summary.hasLateSession) {
       newlyUnlocked.add('night_owl');
     }
-    if (!alreadyUnlocked.contains('streak_3') && summary.currentStreak >= 3) {
+    if (!alreadyUnlocked.contains('streak_3') &&
+        max(summary.currentStreak, summary.bestStreak) >= 3) {
       newlyUnlocked.add('streak_3');
     }
-    if (!alreadyUnlocked.contains('streak_7') && summary.currentStreak >= 7) {
+    if (!alreadyUnlocked.contains('streak_7') &&
+        max(summary.currentStreak, summary.bestStreak) >= 7) {
       newlyUnlocked.add('streak_7');
     }
     if (!alreadyUnlocked.contains('centurion') &&
@@ -131,34 +135,23 @@ class LighthouseUseCase {
     // Evaluate new unlocks
     final newUnlocks = evaluateNewUnlocks(summary, lighthouse);
 
-    // Merge newly unlocked into state
-    LighthouseEntity updated;
-    if (newUnlocks.isNotEmpty) {
-      final merged = {...lighthouse.unlockedAchievementIds, ...newUnlocks};
-      updated = lighthouse.copyWith(
-        totalFocusSeconds: summary.totalSeconds,
-        currentStreak: summary.currentStreak,
-        longestStreak: summary.currentStreak > lighthouse.longestStreak
-            ? summary.currentStreak
-            : lighthouse.longestStreak,
-        unlockedAchievementIds: merged.toList(),
-      );
-      await _repository.saveLighthouseState(
-        userId: userId,
-        state: updated,
-      );
-    } else {
-      updated = lighthouse.copyWith(
-        totalFocusSeconds: summary.totalSeconds,
-        currentStreak: summary.currentStreak,
-        longestStreak: summary.currentStreak > lighthouse.longestStreak
-            ? summary.currentStreak
-            : lighthouse.longestStreak,
-      );
-      await _repository.saveLighthouseState(
-        userId: userId,
-        state: updated,
-      );
+    final updated = lighthouse.copyWith(
+      totalFocusSeconds: summary.totalSeconds,
+      currentStreak: summary.currentStreak,
+      longestStreak: max(
+        lighthouse.longestStreak,
+        max(summary.currentStreak, summary.bestStreak),
+      ),
+      unlockedAchievementIds: {
+        ...lighthouse.unlockedAchievementIds,
+        ...newUnlocks,
+      }.toList(),
+    );
+    if (newUnlocks.isNotEmpty ||
+        updated.totalFocusSeconds != lighthouse.totalFocusSeconds ||
+        updated.currentStreak != lighthouse.currentStreak ||
+        updated.longestStreak != lighthouse.longestStreak) {
+      await _repository.saveLighthouseState(userId: userId, state: updated);
     }
 
     final achievements = buildAchievementList(
@@ -172,6 +165,8 @@ class LighthouseUseCase {
       longestStreak: updated.longestStreak,
       unlockedAchievementIds: updated.unlockedAchievementIds,
       achievements: achievements,
+      hasFocusedToday: summary.hasFocusedToday,
+      newUnlocks: newUnlocks,
     );
   }
 }
@@ -183,6 +178,8 @@ class LighthouseState {
   final int longestStreak;
   final List<String> unlockedAchievementIds;
   final List<AchievementEntity> achievements;
+  final bool hasFocusedToday;
+  final List<String> newUnlocks;
 
   const LighthouseState({
     required this.totalFocusSeconds,
@@ -190,6 +187,8 @@ class LighthouseState {
     required this.longestStreak,
     required this.unlockedAchievementIds,
     required this.achievements,
+    this.hasFocusedToday = false,
+    this.newUnlocks = const [],
   });
 
   int get level => LighthouseUseCase.calculateLevel(totalFocusSeconds);

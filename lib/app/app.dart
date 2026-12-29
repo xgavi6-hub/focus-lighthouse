@@ -3,13 +3,15 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:focus_lighthouse/core/domain/entities/timer_status.dart';
+import 'package:focus_lighthouse/core/services/diagnostics.dart';
 import 'package:focus_lighthouse/app/theme/app_theme.dart';
 import 'package:focus_lighthouse/core/auth/auth_provider.dart';
 import 'package:focus_lighthouse/core/auth/presentation/sign_in_page.dart';
 import 'package:focus_lighthouse/core/localization/app_localizations.dart';
 import 'package:focus_lighthouse/core/overlay/system_overlay/system_overlay_widget.dart';
-import 'package:focus_lighthouse/core/services/cloud/cloud_data_service.dart';
-import 'package:focus_lighthouse/core/services/cloud/cloud_sync_service.dart';
+import 'package:focus_lighthouse/core/services/cloud/account_sync_provider.dart';
+import 'package:focus_lighthouse/shared/providers/current_user_provider.dart';
 import 'package:focus_lighthouse/core/services/notification_service.dart';
 import 'package:focus_lighthouse/core/services/platform/fortress_overlay_controller.dart';
 import 'package:focus_lighthouse/core/services/fortress/fortress_session_manager.dart';
@@ -19,8 +21,7 @@ import 'package:focus_lighthouse/core/services/services_provider.dart';
 import 'package:focus_lighthouse/core/storage/isar_provider.dart';
 import 'package:focus_lighthouse/features/fortress/presentation/providers/fortress_provider.dart';
 import 'package:focus_lighthouse/features/task/presentation/providers/task_group_provider.dart';
-import 'package:focus_lighthouse/features/task/presentation/providers/group_flow_provider.dart';
-import 'package:focus_lighthouse/features/task/presentation/providers/task_provider.dart';
+import 'package:focus_lighthouse/app/background_sync.dart';
 import 'package:focus_lighthouse/features/focus/presentation/pages/focus_page.dart';
 import 'package:focus_lighthouse/features/focus/presentation/providers/focus_provider.dart';
 import 'package:focus_lighthouse/features/ai/presentation/pages/ai_page.dart';
@@ -30,8 +31,6 @@ import 'package:focus_lighthouse/features/settings/presentation/pages/settings_p
 import 'package:focus_lighthouse/features/settings/presentation/providers/settings_provider.dart';
 import 'package:focus_lighthouse/shared/providers/onboarding_provider.dart';
 import 'package:focus_lighthouse/features/stats/presentation/pages/stats_page.dart';
-import 'package:focus_lighthouse/features/stats/presentation/providers/stats_provider.dart';
-import 'package:focus_lighthouse/features/lighthouse/presentation/providers/lighthouse_provider.dart';
 import 'package:focus_lighthouse/features/task/presentation/pages/task_page.dart';
 import 'package:focus_lighthouse/shared/widgets/glass_nav_bar.dart';
 
@@ -43,7 +42,19 @@ class FocusLighthouseApp extends ConsumerWidget {
     final asyncSettings = ref.watch(settingsProvider);
     final themeMode = asyncSettings.valueOrNull?.themeMode ?? ThemeMode.dark;
 
+    final account = ref.watch(accountSessionProvider);
+    ref.listen(accountSessionProvider, (previous, next) {
+      if (previous == null || previous.userId.isEmpty) return;
+      final platform = ref.read(fortressPlatformProvider);
+      unawaited(bestEffort('Stop break on sign-out', platform.stopBreakTimer));
+      unawaited(bestEffort('Stop lock on sign-out', platform.stopFortress));
+      unawaited(bestEffort('Cancel warning on sign-out',
+          ref.read(reminderSchedulerProvider).cancelStreakWarning));
+    });
+
     return MaterialApp(
+      // Drop old routes, dialogs and form controllers on account change.
+      key: ObjectKey(account),
       title: 'Focus Lighthouse',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
@@ -54,38 +65,23 @@ class FocusLighthouseApp extends ConsumerWidget {
   }
 }
 
-/// Shows sign-in page until authenticated, then onboarding if needed, then AppShell.
-class AuthGate extends ConsumerStatefulWidget {
+/// Start after Isar is ready. Never apply a late response to a new login.
+final loginSyncProvider = FutureProvider.autoDispose<void>((ref) async {
+  final session = ref.watch(accountSessionProvider);
+  if (!session.active) return;
+  var disposed = false;
+  ref.onDispose(() => disposed = true);
+  final groups = ref.watch(taskGroupProvider.notifier);
+  await ref.watch(initialPullProvider.future);
+  if (disposed || !session.active) return;
+  await groups.refresh();
+});
+
+class AuthGate extends ConsumerWidget {
   const AuthGate({super.key});
 
   @override
-  ConsumerState<AuthGate> createState() => _AuthGateState();
-}
-
-class _AuthGateState extends ConsumerState<AuthGate> {
-  bool _synced = false;
-
-  Future<void> _syncFromCloud(String userId) async {
-    if (_synced) return;
-    _synced = true;
-    final isar = ref.read(isarServiceProvider);
-    await CloudSyncService(isar).pullAll(userId);
-    // Pull group state so tasks appear in correct groups immediately
-    try {
-      final groupData = await CloudDataService().fetchGroupState(userId);
-      if (groupData != null) {
-        ref.read(taskGroupProvider.notifier).applyCloudState(
-          TaskGroupState.fromJson(groupData),
-        );
-      }
-    } catch (_) {}
-    ref.invalidate(taskProvider);
-    ref.invalidate(statsProvider);
-    ref.invalidate(lighthouseProvider);
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final authAsync = ref.watch(authStateProvider);
     final hasCompletedOnboarding = ref.watch(hasCompletedOnboardingProvider);
 
@@ -102,7 +98,6 @@ class _AuthGateState extends ConsumerState<AuthGate> {
             },
           );
         }
-        _syncFromCloud(user.uid);
         return const _IsarGate(child: AppShell());
       },
     );
@@ -144,9 +139,6 @@ class _IsarGateState extends ConsumerState<_IsarGate> {
                 const SizedBox(height: 12),
                 Text(loc.databaseNotReadyDesc, textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 14, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7))),
-                const SizedBox(height: 8),
-                Text('$error', textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 12, color: Colors.grey), maxLines: 3, overflow: TextOverflow.ellipsis),
                 const SizedBox(height: 32),
                 FilledButton.icon(
                   icon: const Icon(Icons.refresh), label: Text(loc.retry),
@@ -177,7 +169,8 @@ class AppShell extends ConsumerStatefulWidget {
 class _AppShellState extends ConsumerState<AppShell> {
   int _currentIndex = 0;
   StreamSubscription<NotificationPayload?>? _tapSubscription;
-  bool _windowsDialogShown = false;
+  RawDialogRoute<void>? _windowsDialog;
+  bool _overlayUpdateScheduled = false;
 
   late final List<Widget> _pages;
 
@@ -201,6 +194,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       LighthousePage(onNavigateToSettings: _navigateToSettings),
     ];
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       _attachNotificationTapListener();
       if (Platform.isWindows) _attachWindowsOverlayListener();
     });
@@ -226,61 +220,59 @@ class _AppShellState extends ConsumerState<AppShell> {
   // ═══════════════════════ Windows lock dialog ═══════════════════════
 
   void _attachWindowsOverlayListener() {
-    windowsOverlayActive.addListener(_onOverlayChanged);
+    windowsOverlay.addListener(_onOverlayChanged);
+    if (windowsOverlay.value != null) _onOverlayChanged();
   }
 
+  // Only remove the route we opened. A lock ending must not pop an unrelated
+  // task editor, settings page or a newer lock.
   void _onOverlayChanged() {
-    final fortress = ref.read(fortressProvider).valueOrNull;
-    final show = windowsOverlayActive.value || (fortress?.isLocked ?? false);
-    if (show && !_windowsDialogShown) {
-      _windowsDialogShown = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_windowsDialogShown) return;
-        showGeneralDialog(
-          context: context,
-          barrierDismissible: false,
-          barrierLabel: '',
-          barrierColor: Colors.transparent,
-          pageBuilder: (_, __, ___) => SystemOverlayApp(
-            durationMinutes: windowsLastDuration,
-            // Timer natural expiration — just dismiss the overlay.
-            // Do NOT end the fortress session; the originating device
-            // manages the session lifecycle.
-            onTap: () {
-              ref.read(fortressPlatformProvider).stopFortress();
-              _windowsDialogShown = false;
-              if (mounted) setState(() => _currentIndex = 0);
-              Navigator.of(this.context).popUntil((route) => route.isFirst);
-            },
-            // User entered correct password — end session + dismiss.
-            onPasswordExit: () {
-              final flowActive = ref.read(groupFlowProvider).isActive;
-              if (flowActive) {
-                ref.read(groupFlowProvider.notifier).cancel();
-              }
-              final current = ref.read(fortressProvider).valueOrNull;
-              if (current != null && current.isLocked) {
-                ref.read(fortressSessionManagerProvider).endSession(SessionEndReason.passwordExit);
-              }
-              ref.read(fortressPlatformProvider).stopFortress();
-              ref.read(focusProvider.notifier).resetSession();
-              _windowsDialogShown = false;
-              if (mounted) setState(() => _currentIndex = 0);
-              Navigator.of(this.context).popUntil((route) => route.isFirst);
-            },
-          ),
-        );
-      });
-    } else if (!show && _windowsDialogShown) {
-      _windowsDialogShown = false;
-      Navigator.of(this.context).popUntil((route) => route.isFirst);
-    }
+    if (_overlayUpdateScheduled || !mounted) return;
+    _overlayUpdateScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _overlayUpdateScheduled = false;
+      if (!mounted) return;
+      final navigator = Navigator.of(context);
+      final previous = _windowsDialog;
+      _windowsDialog = null;
+      if (previous != null && previous.isActive) navigator.removeRoute(previous);
+      final lock = windowsOverlay.value;
+      if (lock == null) return;
+      final platform = ref.read(fortressPlatformProvider);
+      final route = RawDialogRoute<void>(
+        barrierDismissible: false,
+        barrierColor: Colors.transparent,
+        pageBuilder: (_, _, _) => SystemOverlayApp(
+          deadline: lock.remoteDeadline,
+          frozenSeconds: lock.frozenSeconds,
+          verifyExitPassword: platform.verifyExitPassword,
+          sessionTimer: lock.remoteDeadline == null ? const WindowsFocusTimer() : null,
+          onTap: () {
+            if (!mounted || !identical(lock, windowsOverlay.value)) return;
+            unawaited(bestEffort('Close expired lock', platform.stopFortress));
+          },
+          onPasswordExit: () {
+            if (!mounted || !identical(lock, windowsOverlay.value)) return;
+            if (lock.remoteDeadline != null) {
+              unawaited(ref.read(fortressSessionManagerProvider)
+                  .endRemoteSession(lock.sessionId));
+            } else {
+              unawaited(ref.read(focusProvider.notifier)
+                  .resetSession(reason: SessionEndReason.passwordExit));
+            }
+          },
+        ),
+      );
+      _windowsDialog = route;
+      unawaited(navigator.push(route));
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   @override
   void dispose() {
     _tapSubscription?.cancel();
-    if (Platform.isWindows) windowsOverlayActive.removeListener(_onOverlayChanged);
+    if (Platform.isWindows) windowsOverlay.removeListener(_onOverlayChanged);
     super.dispose();
   }
 
@@ -289,10 +281,10 @@ class _AppShellState extends ConsumerState<AppShell> {
   @override
   Widget build(BuildContext context) {
     final loc = ref.watch(appLocalizationsProvider);
+    ref.watch(loginSyncProvider);
     ref.watch(fortressProvider);
     ref.watch(fortressOverlayControllerProvider);
-    ref.watch(taskRealtimeProvider);
-    ref.watch(taskGroupRealtimeProvider);
+    ref.watch(backgroundSyncProvider);
 
     return Scaffold(
       body: IndexedStack(index: _currentIndex, children: _pages),
@@ -307,5 +299,33 @@ class _AppShellState extends ConsumerState<AppShell> {
         ],
       ),
     );
+  }
+}
+
+/// Both single and grouped focus locks display the one live session clock.
+class WindowsFocusTimer extends ConsumerWidget {
+  const WindowsFocusTimer({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final loc = ref.watch(appLocalizationsProvider);
+    final session = ref.watch(focusProvider).asData?.value;
+    final paused = session?.timerStatus == TimerStatus.paused;
+    final focus = ref.read(focusProvider.notifier);
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      FittedBox(
+        child: Text(session?.isActive == true ? session!.formattedTime : '00:00',
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 64,
+                fontWeight: FontWeight.w100, color: Colors.white, letterSpacing: 6)),
+      ),
+      const SizedBox(height: 8),
+      FilledButton.icon(
+        onPressed: session?.isActive != true
+            ? null
+            : paused ? focus.resumeSession : focus.pauseSession,
+        icon: Icon(paused ? Icons.play_arrow : Icons.pause),
+        label: Text(paused ? loc.resume : loc.pause),
+      ),
+    ]);
   }
 }

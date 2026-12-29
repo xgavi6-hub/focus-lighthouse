@@ -1,51 +1,69 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:focus_lighthouse/core/domain/entities/user_progress.dart';
+import 'package:focus_lighthouse/core/storage/account_preferences.dart';
+import 'package:focus_lighthouse/shared/providers/current_user_provider.dart';
 
 class UserProgressNotifier extends StateNotifier<UserProgress> {
-  UserProgressNotifier() : super(const UserProgress()) {
-    _load();
+  UserProgressNotifier(this._prefs) : super(_load(_prefs));
+  final AccountPreferences _prefs;
+
+  static UserProgress _load(AccountPreferences prefs) {
+    // Legacy device-wide XP has no reliable owner. Leave it untouched.
+    final raw = prefs.read('progress');
+    if (raw == null) return const UserProgress();
+    try {
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      return UserProgress(
+        currentXP: data['xp'] as int,
+        currentLevel: data['level'] as int,
+        totalFocusMinutes: data['focus_minutes'] as int,
+        completedSessions: data['completed_sessions'] as int,
+        streakDays: data['streak'] as int,
+      );
+    } on FormatException {
+      return const UserProgress();
+    } on TypeError {
+      return const UserProgress();
+    }
   }
 
-  Future<void> _load() async {
-    final prefs = await SharedPreferences.getInstance();
-    state = UserProgress(
-      currentXP: prefs.getInt('xp') ?? 0,
-      currentLevel: prefs.getInt('level') ?? 1,
-      totalFocusMinutes: prefs.getInt('focus_minutes') ?? 0,
-      completedSessions: prefs.getInt('completed_sessions') ?? 0,
-      streakDays: prefs.getInt('streak') ?? 0,
+  void _save() {
+    _prefs.write(
+      'progress',
+      jsonEncode({
+        'xp': state.currentXP,
+        'level': state.currentLevel,
+        'focus_minutes': state.totalFocusMinutes,
+        'completed_sessions': state.completedSessions,
+        'streak': state.streakDays,
+      }),
     );
   }
 
-  Future<void> _save() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt('xp', state.currentXP);
-    await prefs.setInt('level', state.currentLevel);
-    await prefs.setInt('focus_minutes', state.totalFocusMinutes);
-    await prefs.setInt('completed_sessions', state.completedSessions);
-    await prefs.setInt('streak', state.streakDays);
-  }
-
-  /// Called when a focus session completes normally.
-  void addFocusSession({required int completedMinutes, required bool isFocusSession}) {
-    // ignore: avoid_print
-    print('[XP DEBUG] addFocusSession minutes=$completedMinutes isFocus=$isFocusSession');
-    if (isFocusSession) {
-      state = state.addXP(completedMinutes, streakDays: state.streakDays);
-      // ignore: avoid_print
-      print('[XP DEBUG] XP awarded, new total=${state.currentXP}');
-    }
+  void addFocusSession({
+    required int completedMinutes,
+    required bool isFocusSession,
+  }) {
+    if (!mounted || !isFocusSession || _prefs.userId.isEmpty) return;
+    state = state.addXP(completedMinutes, streakDays: state.streakDays);
     _save();
   }
 
   void updateStreak(int days) {
+    if (!mounted || _prefs.userId.isEmpty) return;
     state = state.updateStreak(days);
     _save();
   }
 }
 
 final userProgressProvider =
-    StateNotifierProvider<UserProgressNotifier, UserProgress>(
-  (ref) => UserProgressNotifier(),
-);
+    StateNotifierProvider<UserProgressNotifier, UserProgress>((ref) {
+      return UserProgressNotifier(
+        AccountPreferences(
+          ref.watch(sharedPreferencesProvider),
+          ref.watch(currentUserIdProvider),
+        ),
+      );
+    });

@@ -35,12 +35,6 @@ class AppErrorWidget extends StatelessWidget {
               title ?? loc?.somethingWentWrong ?? 'Something went wrong',
               style: theme.textTheme.titleMedium,
             ),
-            const SizedBox(height: 8),
-            Text(
-              error.toString(),
-              style: theme.textTheme.bodySmall,
-              textAlign: TextAlign.center,
-            ),
             if (onRetry != null) ...[
               const SizedBox(height: 16),
               FilledButton.tonal(

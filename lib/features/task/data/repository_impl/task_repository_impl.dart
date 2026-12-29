@@ -36,9 +36,7 @@ class TaskRepositoryImpl implements TaskRepository {
   }
 
   @override
-  Future<void> toggleTaskCompletion({required String id}) async {
-    final model = await _datasource.getTaskById(id: id);
-    final updated = model.copyWith(isCompleted: !model.isCompleted);
-    await _datasource.updateTask(task: updated);
+  Future<void> updateCompletion({required String id, bool? completed}) {
+    return _datasource.updateCompletion(id: id, completed: completed);
   }
 }

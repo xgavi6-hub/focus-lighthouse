@@ -18,44 +18,59 @@ const FocusSessionCollectionSchema = CollectionSchema(
   name: r'FocusSessionCollection',
   id: -7570357414837630458,
   properties: {
-    r'completedAt': PropertySchema(
+    r'checkpointAt': PropertySchema(
       id: 0,
+      name: r'checkpointAt',
+      type: IsarType.dateTime,
+    ),
+    r'completedAt': PropertySchema(
+      id: 1,
       name: r'completedAt',
       type: IsarType.dateTime,
     ),
     r'durationMinutes': PropertySchema(
-      id: 1,
+      id: 2,
       name: r'durationMinutes',
       type: IsarType.long,
     ),
+    r'isFocusSession': PropertySchema(
+      id: 3,
+      name: r'isFocusSession',
+      type: IsarType.bool,
+    ),
     r'pausedAt': PropertySchema(
-      id: 2,
+      id: 4,
       name: r'pausedAt',
       type: IsarType.dateTime,
     ),
+    r'pendingSync': PropertySchema(
+      id: 5,
+      name: r'pendingSync',
+      type: IsarType.bool,
+    ),
     r'remainingSeconds': PropertySchema(
-      id: 3,
+      id: 6,
       name: r'remainingSeconds',
       type: IsarType.long,
     ),
     r'sessionId': PropertySchema(
-      id: 4,
+      id: 7,
       name: r'sessionId',
       type: IsarType.string,
     ),
     r'startedAt': PropertySchema(
-      id: 5,
+      id: 8,
       name: r'startedAt',
       type: IsarType.dateTime,
     ),
-    r'taskId': PropertySchema(id: 6, name: r'taskId', type: IsarType.string),
+    r'taskId': PropertySchema(id: 9, name: r'taskId', type: IsarType.string),
     r'timerStatus': PropertySchema(
-      id: 7,
+      id: 10,
       name: r'timerStatus',
       type: IsarType.byte,
       enumMap: _FocusSessionCollectiontimerStatusEnumValueMap,
     ),
-    r'userId': PropertySchema(id: 8, name: r'userId', type: IsarType.string),
+    r'userId': PropertySchema(id: 11, name: r'userId', type: IsarType.string),
   },
 
   estimateSize: _focusSessionCollectionEstimateSize,
@@ -123,15 +138,18 @@ void _focusSessionCollectionSerialize(
   List<int> offsets,
   Map<Type, List<int>> allOffsets,
 ) {
-  writer.writeDateTime(offsets[0], object.completedAt);
-  writer.writeLong(offsets[1], object.durationMinutes);
-  writer.writeDateTime(offsets[2], object.pausedAt);
-  writer.writeLong(offsets[3], object.remainingSeconds);
-  writer.writeString(offsets[4], object.sessionId);
-  writer.writeDateTime(offsets[5], object.startedAt);
-  writer.writeString(offsets[6], object.taskId);
-  writer.writeByte(offsets[7], object.timerStatus.index);
-  writer.writeString(offsets[8], object.userId);
+  writer.writeDateTime(offsets[0], object.checkpointAt);
+  writer.writeDateTime(offsets[1], object.completedAt);
+  writer.writeLong(offsets[2], object.durationMinutes);
+  writer.writeBool(offsets[3], object.isFocusSession);
+  writer.writeDateTime(offsets[4], object.pausedAt);
+  writer.writeBool(offsets[5], object.pendingSync);
+  writer.writeLong(offsets[6], object.remainingSeconds);
+  writer.writeString(offsets[7], object.sessionId);
+  writer.writeDateTime(offsets[8], object.startedAt);
+  writer.writeString(offsets[9], object.taskId);
+  writer.writeByte(offsets[10], object.timerStatus.index);
+  writer.writeString(offsets[11], object.userId);
 }
 
 FocusSessionCollection _focusSessionCollectionDeserialize(
@@ -141,20 +159,23 @@ FocusSessionCollection _focusSessionCollectionDeserialize(
   Map<Type, List<int>> allOffsets,
 ) {
   final object = FocusSessionCollection(
-    completedAt: reader.readDateTimeOrNull(offsets[0]),
-    durationMinutes: reader.readLongOrNull(offsets[1]) ?? 25,
+    checkpointAt: reader.readDateTimeOrNull(offsets[0]),
+    completedAt: reader.readDateTimeOrNull(offsets[1]),
+    durationMinutes: reader.readLongOrNull(offsets[2]) ?? 25,
     id: id,
-    pausedAt: reader.readDateTimeOrNull(offsets[2]),
-    remainingSeconds: reader.readLongOrNull(offsets[3]) ?? 25 * 60,
-    sessionId: reader.readString(offsets[4]),
-    startedAt: reader.readDateTimeOrNull(offsets[5]),
-    taskId: reader.readStringOrNull(offsets[6]),
+    isFocusSession: reader.readBoolOrNull(offsets[3]),
+    pausedAt: reader.readDateTimeOrNull(offsets[4]),
+    pendingSync: reader.readBoolOrNull(offsets[5]) ?? false,
+    remainingSeconds: reader.readLongOrNull(offsets[6]) ?? 25 * 60,
+    sessionId: reader.readString(offsets[7]),
+    startedAt: reader.readDateTimeOrNull(offsets[8]),
+    taskId: reader.readStringOrNull(offsets[9]),
     timerStatus:
         _FocusSessionCollectiontimerStatusValueEnumMap[reader.readByteOrNull(
-          offsets[7],
+          offsets[10],
         )] ??
         TimerStatus.idle,
-    userId: reader.readString(offsets[8]),
+    userId: reader.readString(offsets[11]),
   );
   return object;
 }
@@ -169,23 +190,29 @@ P _focusSessionCollectionDeserializeProp<P>(
     case 0:
       return (reader.readDateTimeOrNull(offset)) as P;
     case 1:
-      return (reader.readLongOrNull(offset) ?? 25) as P;
+      return (reader.readDateTimeOrNull(offset)) as P;
     case 2:
-      return (reader.readDateTimeOrNull(offset)) as P;
+      return (reader.readLongOrNull(offset) ?? 25) as P;
     case 3:
-      return (reader.readLongOrNull(offset) ?? 25 * 60) as P;
+      return (reader.readBoolOrNull(offset)) as P;
     case 4:
-      return (reader.readString(offset)) as P;
-    case 5:
       return (reader.readDateTimeOrNull(offset)) as P;
+    case 5:
+      return (reader.readBoolOrNull(offset) ?? false) as P;
     case 6:
-      return (reader.readStringOrNull(offset)) as P;
+      return (reader.readLongOrNull(offset) ?? 25 * 60) as P;
     case 7:
+      return (reader.readString(offset)) as P;
+    case 8:
+      return (reader.readDateTimeOrNull(offset)) as P;
+    case 9:
+      return (reader.readStringOrNull(offset)) as P;
+    case 10:
       return (_FocusSessionCollectiontimerStatusValueEnumMap[reader
                   .readByteOrNull(offset)] ??
               TimerStatus.idle)
           as P;
-    case 8:
+    case 11:
       return (reader.readString(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
@@ -525,6 +552,103 @@ extension FocusSessionCollectionQueryFilter
     FocusSessionCollection,
     QAfterFilterCondition
   >
+  checkpointAtIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        const FilterCondition.isNull(property: r'checkpointAt'),
+      );
+    });
+  }
+
+  QueryBuilder<
+    FocusSessionCollection,
+    FocusSessionCollection,
+    QAfterFilterCondition
+  >
+  checkpointAtIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        const FilterCondition.isNotNull(property: r'checkpointAt'),
+      );
+    });
+  }
+
+  QueryBuilder<
+    FocusSessionCollection,
+    FocusSessionCollection,
+    QAfterFilterCondition
+  >
+  checkpointAtEqualTo(DateTime? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.equalTo(property: r'checkpointAt', value: value),
+      );
+    });
+  }
+
+  QueryBuilder<
+    FocusSessionCollection,
+    FocusSessionCollection,
+    QAfterFilterCondition
+  >
+  checkpointAtGreaterThan(DateTime? value, {bool include = false}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.greaterThan(
+          include: include,
+          property: r'checkpointAt',
+          value: value,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<
+    FocusSessionCollection,
+    FocusSessionCollection,
+    QAfterFilterCondition
+  >
+  checkpointAtLessThan(DateTime? value, {bool include = false}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.lessThan(
+          include: include,
+          property: r'checkpointAt',
+          value: value,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<
+    FocusSessionCollection,
+    FocusSessionCollection,
+    QAfterFilterCondition
+  >
+  checkpointAtBetween(
+    DateTime? lower,
+    DateTime? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.between(
+          property: r'checkpointAt',
+          lower: lower,
+          includeLower: includeLower,
+          upper: upper,
+          includeUpper: includeUpper,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<
+    FocusSessionCollection,
+    FocusSessionCollection,
+    QAfterFilterCondition
+  >
   completedAtIsNull() {
     return QueryBuilder.apply(this, (query) {
       return query.addFilterCondition(
@@ -764,6 +888,45 @@ extension FocusSessionCollectionQueryFilter
     FocusSessionCollection,
     QAfterFilterCondition
   >
+  isFocusSessionIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        const FilterCondition.isNull(property: r'isFocusSession'),
+      );
+    });
+  }
+
+  QueryBuilder<
+    FocusSessionCollection,
+    FocusSessionCollection,
+    QAfterFilterCondition
+  >
+  isFocusSessionIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        const FilterCondition.isNotNull(property: r'isFocusSession'),
+      );
+    });
+  }
+
+  QueryBuilder<
+    FocusSessionCollection,
+    FocusSessionCollection,
+    QAfterFilterCondition
+  >
+  isFocusSessionEqualTo(bool? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.equalTo(property: r'isFocusSession', value: value),
+      );
+    });
+  }
+
+  QueryBuilder<
+    FocusSessionCollection,
+    FocusSessionCollection,
+    QAfterFilterCondition
+  >
   pausedAtIsNull() {
     return QueryBuilder.apply(this, (query) {
       return query.addFilterCondition(
@@ -852,6 +1015,19 @@ extension FocusSessionCollectionQueryFilter
           upper: upper,
           includeUpper: includeUpper,
         ),
+      );
+    });
+  }
+
+  QueryBuilder<
+    FocusSessionCollection,
+    FocusSessionCollection,
+    QAfterFilterCondition
+  >
+  pendingSyncEqualTo(bool value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.equalTo(property: r'pendingSync', value: value),
       );
     });
   }
@@ -1684,6 +1860,20 @@ extension FocusSessionCollectionQueryLinks
 extension FocusSessionCollectionQuerySortBy
     on QueryBuilder<FocusSessionCollection, FocusSessionCollection, QSortBy> {
   QueryBuilder<FocusSessionCollection, FocusSessionCollection, QAfterSortBy>
+  sortByCheckpointAt() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'checkpointAt', Sort.asc);
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, FocusSessionCollection, QAfterSortBy>
+  sortByCheckpointAtDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'checkpointAt', Sort.desc);
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, FocusSessionCollection, QAfterSortBy>
   sortByCompletedAt() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'completedAt', Sort.asc);
@@ -1712,6 +1902,20 @@ extension FocusSessionCollectionQuerySortBy
   }
 
   QueryBuilder<FocusSessionCollection, FocusSessionCollection, QAfterSortBy>
+  sortByIsFocusSession() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'isFocusSession', Sort.asc);
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, FocusSessionCollection, QAfterSortBy>
+  sortByIsFocusSessionDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'isFocusSession', Sort.desc);
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, FocusSessionCollection, QAfterSortBy>
   sortByPausedAt() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'pausedAt', Sort.asc);
@@ -1722,6 +1926,20 @@ extension FocusSessionCollectionQuerySortBy
   sortByPausedAtDesc() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'pausedAt', Sort.desc);
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, FocusSessionCollection, QAfterSortBy>
+  sortByPendingSync() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'pendingSync', Sort.asc);
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, FocusSessionCollection, QAfterSortBy>
+  sortByPendingSyncDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'pendingSync', Sort.desc);
     });
   }
 
@@ -1818,6 +2036,20 @@ extension FocusSessionCollectionQuerySortThenBy
           QSortThenBy
         > {
   QueryBuilder<FocusSessionCollection, FocusSessionCollection, QAfterSortBy>
+  thenByCheckpointAt() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'checkpointAt', Sort.asc);
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, FocusSessionCollection, QAfterSortBy>
+  thenByCheckpointAtDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'checkpointAt', Sort.desc);
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, FocusSessionCollection, QAfterSortBy>
   thenByCompletedAt() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'completedAt', Sort.asc);
@@ -1860,6 +2092,20 @@ extension FocusSessionCollectionQuerySortThenBy
   }
 
   QueryBuilder<FocusSessionCollection, FocusSessionCollection, QAfterSortBy>
+  thenByIsFocusSession() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'isFocusSession', Sort.asc);
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, FocusSessionCollection, QAfterSortBy>
+  thenByIsFocusSessionDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'isFocusSession', Sort.desc);
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, FocusSessionCollection, QAfterSortBy>
   thenByPausedAt() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'pausedAt', Sort.asc);
@@ -1870,6 +2116,20 @@ extension FocusSessionCollectionQuerySortThenBy
   thenByPausedAtDesc() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'pausedAt', Sort.desc);
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, FocusSessionCollection, QAfterSortBy>
+  thenByPendingSync() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'pendingSync', Sort.asc);
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, FocusSessionCollection, QAfterSortBy>
+  thenByPendingSyncDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'pendingSync', Sort.desc);
     });
   }
 
@@ -1961,6 +2221,13 @@ extension FocusSessionCollectionQuerySortThenBy
 extension FocusSessionCollectionQueryWhereDistinct
     on QueryBuilder<FocusSessionCollection, FocusSessionCollection, QDistinct> {
   QueryBuilder<FocusSessionCollection, FocusSessionCollection, QDistinct>
+  distinctByCheckpointAt() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'checkpointAt');
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, FocusSessionCollection, QDistinct>
   distinctByCompletedAt() {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'completedAt');
@@ -1975,9 +2242,23 @@ extension FocusSessionCollectionQueryWhereDistinct
   }
 
   QueryBuilder<FocusSessionCollection, FocusSessionCollection, QDistinct>
+  distinctByIsFocusSession() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'isFocusSession');
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, FocusSessionCollection, QDistinct>
   distinctByPausedAt() {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'pausedAt');
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, FocusSessionCollection, QDistinct>
+  distinctByPendingSync() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'pendingSync');
     });
   }
 
@@ -2038,6 +2319,13 @@ extension FocusSessionCollectionQueryProperty
   }
 
   QueryBuilder<FocusSessionCollection, DateTime?, QQueryOperations>
+  checkpointAtProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'checkpointAt');
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, DateTime?, QQueryOperations>
   completedAtProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'completedAt');
@@ -2051,10 +2339,24 @@ extension FocusSessionCollectionQueryProperty
     });
   }
 
+  QueryBuilder<FocusSessionCollection, bool?, QQueryOperations>
+  isFocusSessionProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'isFocusSession');
+    });
+  }
+
   QueryBuilder<FocusSessionCollection, DateTime?, QQueryOperations>
   pausedAtProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'pausedAt');
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, bool, QQueryOperations>
+  pendingSyncProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'pendingSync');
     });
   }
 

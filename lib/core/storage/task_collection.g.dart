@@ -22,35 +22,45 @@ const TaskCollectionSchema = CollectionSchema(
       name: r'createdAt',
       type: IsarType.dateTime,
     ),
-    r'description': PropertySchema(
+    r'deletedAt': PropertySchema(
       id: 1,
+      name: r'deletedAt',
+      type: IsarType.dateTime,
+    ),
+    r'description': PropertySchema(
+      id: 2,
       name: r'description',
       type: IsarType.string,
     ),
     r'estimatedDurationMinutes': PropertySchema(
-      id: 2,
+      id: 3,
       name: r'estimatedDurationMinutes',
       type: IsarType.long,
     ),
     r'isCompleted': PropertySchema(
-      id: 3,
+      id: 4,
       name: r'isCompleted',
       type: IsarType.bool,
     ),
+    r'pendingSync': PropertySchema(
+      id: 5,
+      name: r'pendingSync',
+      type: IsarType.bool,
+    ),
     r'priority': PropertySchema(
-      id: 4,
+      id: 6,
       name: r'priority',
       type: IsarType.byte,
       enumMap: _TaskCollectionpriorityEnumValueMap,
     ),
-    r'taskId': PropertySchema(id: 5, name: r'taskId', type: IsarType.string),
-    r'title': PropertySchema(id: 6, name: r'title', type: IsarType.string),
+    r'taskId': PropertySchema(id: 7, name: r'taskId', type: IsarType.string),
+    r'title': PropertySchema(id: 8, name: r'title', type: IsarType.string),
     r'updatedAt': PropertySchema(
-      id: 7,
+      id: 9,
       name: r'updatedAt',
       type: IsarType.dateTime,
     ),
-    r'userId': PropertySchema(id: 8, name: r'userId', type: IsarType.string),
+    r'userId': PropertySchema(id: 10, name: r'userId', type: IsarType.string),
   },
 
   estimateSize: _taskCollectionEstimateSize,
@@ -128,14 +138,16 @@ void _taskCollectionSerialize(
   Map<Type, List<int>> allOffsets,
 ) {
   writer.writeDateTime(offsets[0], object.createdAt);
-  writer.writeString(offsets[1], object.description);
-  writer.writeLong(offsets[2], object.estimatedDurationMinutes);
-  writer.writeBool(offsets[3], object.isCompleted);
-  writer.writeByte(offsets[4], object.priority.index);
-  writer.writeString(offsets[5], object.taskId);
-  writer.writeString(offsets[6], object.title);
-  writer.writeDateTime(offsets[7], object.updatedAt);
-  writer.writeString(offsets[8], object.userId);
+  writer.writeDateTime(offsets[1], object.deletedAt);
+  writer.writeString(offsets[2], object.description);
+  writer.writeLong(offsets[3], object.estimatedDurationMinutes);
+  writer.writeBool(offsets[4], object.isCompleted);
+  writer.writeBool(offsets[5], object.pendingSync);
+  writer.writeByte(offsets[6], object.priority.index);
+  writer.writeString(offsets[7], object.taskId);
+  writer.writeString(offsets[8], object.title);
+  writer.writeDateTime(offsets[9], object.updatedAt);
+  writer.writeString(offsets[10], object.userId);
 }
 
 TaskCollection _taskCollectionDeserialize(
@@ -146,19 +158,21 @@ TaskCollection _taskCollectionDeserialize(
 ) {
   final object = TaskCollection(
     createdAt: reader.readDateTime(offsets[0]),
-    description: reader.readStringOrNull(offsets[1]) ?? '',
-    estimatedDurationMinutes: reader.readLongOrNull(offsets[2]),
+    deletedAt: reader.readDateTimeOrNull(offsets[1]),
+    description: reader.readStringOrNull(offsets[2]) ?? '',
+    estimatedDurationMinutes: reader.readLongOrNull(offsets[3]),
     id: id,
-    isCompleted: reader.readBoolOrNull(offsets[3]) ?? false,
+    isCompleted: reader.readBoolOrNull(offsets[4]) ?? false,
+    pendingSync: reader.readBoolOrNull(offsets[5]) ?? false,
     priority:
         _TaskCollectionpriorityValueEnumMap[reader.readByteOrNull(
-          offsets[4],
+          offsets[6],
         )] ??
         TaskPriority.medium,
-    taskId: reader.readString(offsets[5]),
-    title: reader.readString(offsets[6]),
-    updatedAt: reader.readDateTimeOrNull(offsets[7]),
-    userId: reader.readString(offsets[8]),
+    taskId: reader.readString(offsets[7]),
+    title: reader.readString(offsets[8]),
+    updatedAt: reader.readDateTimeOrNull(offsets[9]),
+    userId: reader.readString(offsets[10]),
   );
   return object;
 }
@@ -173,24 +187,28 @@ P _taskCollectionDeserializeProp<P>(
     case 0:
       return (reader.readDateTime(offset)) as P;
     case 1:
-      return (reader.readStringOrNull(offset) ?? '') as P;
+      return (reader.readDateTimeOrNull(offset)) as P;
     case 2:
-      return (reader.readLongOrNull(offset)) as P;
+      return (reader.readStringOrNull(offset) ?? '') as P;
     case 3:
-      return (reader.readBoolOrNull(offset) ?? false) as P;
+      return (reader.readLongOrNull(offset)) as P;
     case 4:
+      return (reader.readBoolOrNull(offset) ?? false) as P;
+    case 5:
+      return (reader.readBoolOrNull(offset) ?? false) as P;
+    case 6:
       return (_TaskCollectionpriorityValueEnumMap[reader.readByteOrNull(
                 offset,
               )] ??
               TaskPriority.medium)
           as P;
-    case 5:
-      return (reader.readString(offset)) as P;
-    case 6:
-      return (reader.readString(offset)) as P;
     case 7:
-      return (reader.readDateTimeOrNull(offset)) as P;
+      return (reader.readString(offset)) as P;
     case 8:
+      return (reader.readString(offset)) as P;
+    case 9:
+      return (reader.readDateTimeOrNull(offset)) as P;
+    case 10:
       return (reader.readString(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
@@ -633,6 +651,79 @@ extension TaskCollectionQueryFilter
   }
 
   QueryBuilder<TaskCollection, TaskCollection, QAfterFilterCondition>
+  deletedAtIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        const FilterCondition.isNull(property: r'deletedAt'),
+      );
+    });
+  }
+
+  QueryBuilder<TaskCollection, TaskCollection, QAfterFilterCondition>
+  deletedAtIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        const FilterCondition.isNotNull(property: r'deletedAt'),
+      );
+    });
+  }
+
+  QueryBuilder<TaskCollection, TaskCollection, QAfterFilterCondition>
+  deletedAtEqualTo(DateTime? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.equalTo(property: r'deletedAt', value: value),
+      );
+    });
+  }
+
+  QueryBuilder<TaskCollection, TaskCollection, QAfterFilterCondition>
+  deletedAtGreaterThan(DateTime? value, {bool include = false}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.greaterThan(
+          include: include,
+          property: r'deletedAt',
+          value: value,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<TaskCollection, TaskCollection, QAfterFilterCondition>
+  deletedAtLessThan(DateTime? value, {bool include = false}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.lessThan(
+          include: include,
+          property: r'deletedAt',
+          value: value,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<TaskCollection, TaskCollection, QAfterFilterCondition>
+  deletedAtBetween(
+    DateTime? lower,
+    DateTime? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.between(
+          property: r'deletedAt',
+          lower: lower,
+          includeLower: includeLower,
+          upper: upper,
+          includeUpper: includeUpper,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<TaskCollection, TaskCollection, QAfterFilterCondition>
   descriptionEqualTo(String value, {bool caseSensitive = true}) {
     return QueryBuilder.apply(this, (query) {
       return query.addFilterCondition(
@@ -909,6 +1000,15 @@ extension TaskCollectionQueryFilter
     return QueryBuilder.apply(this, (query) {
       return query.addFilterCondition(
         FilterCondition.equalTo(property: r'isCompleted', value: value),
+      );
+    });
+  }
+
+  QueryBuilder<TaskCollection, TaskCollection, QAfterFilterCondition>
+  pendingSyncEqualTo(bool value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.equalTo(property: r'pendingSync', value: value),
       );
     });
   }
@@ -1486,6 +1586,19 @@ extension TaskCollectionQuerySortBy
     });
   }
 
+  QueryBuilder<TaskCollection, TaskCollection, QAfterSortBy> sortByDeletedAt() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'deletedAt', Sort.asc);
+    });
+  }
+
+  QueryBuilder<TaskCollection, TaskCollection, QAfterSortBy>
+  sortByDeletedAtDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'deletedAt', Sort.desc);
+    });
+  }
+
   QueryBuilder<TaskCollection, TaskCollection, QAfterSortBy>
   sortByDescription() {
     return QueryBuilder.apply(this, (query) {
@@ -1525,6 +1638,20 @@ extension TaskCollectionQuerySortBy
   sortByIsCompletedDesc() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'isCompleted', Sort.desc);
+    });
+  }
+
+  QueryBuilder<TaskCollection, TaskCollection, QAfterSortBy>
+  sortByPendingSync() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'pendingSync', Sort.asc);
+    });
+  }
+
+  QueryBuilder<TaskCollection, TaskCollection, QAfterSortBy>
+  sortByPendingSyncDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'pendingSync', Sort.desc);
     });
   }
 
@@ -1608,6 +1735,19 @@ extension TaskCollectionQuerySortThenBy
     });
   }
 
+  QueryBuilder<TaskCollection, TaskCollection, QAfterSortBy> thenByDeletedAt() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'deletedAt', Sort.asc);
+    });
+  }
+
+  QueryBuilder<TaskCollection, TaskCollection, QAfterSortBy>
+  thenByDeletedAtDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'deletedAt', Sort.desc);
+    });
+  }
+
   QueryBuilder<TaskCollection, TaskCollection, QAfterSortBy>
   thenByDescription() {
     return QueryBuilder.apply(this, (query) {
@@ -1659,6 +1799,20 @@ extension TaskCollectionQuerySortThenBy
   thenByIsCompletedDesc() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'isCompleted', Sort.desc);
+    });
+  }
+
+  QueryBuilder<TaskCollection, TaskCollection, QAfterSortBy>
+  thenByPendingSync() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'pendingSync', Sort.asc);
+    });
+  }
+
+  QueryBuilder<TaskCollection, TaskCollection, QAfterSortBy>
+  thenByPendingSyncDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'pendingSync', Sort.desc);
     });
   }
 
@@ -1737,6 +1891,13 @@ extension TaskCollectionQueryWhereDistinct
   }
 
   QueryBuilder<TaskCollection, TaskCollection, QDistinct>
+  distinctByDeletedAt() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'deletedAt');
+    });
+  }
+
+  QueryBuilder<TaskCollection, TaskCollection, QDistinct>
   distinctByDescription({bool caseSensitive = true}) {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'description', caseSensitive: caseSensitive);
@@ -1754,6 +1915,13 @@ extension TaskCollectionQueryWhereDistinct
   distinctByIsCompleted() {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'isCompleted');
+    });
+  }
+
+  QueryBuilder<TaskCollection, TaskCollection, QDistinct>
+  distinctByPendingSync() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'pendingSync');
     });
   }
 
@@ -1809,6 +1977,13 @@ extension TaskCollectionQueryProperty
     });
   }
 
+  QueryBuilder<TaskCollection, DateTime?, QQueryOperations>
+  deletedAtProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'deletedAt');
+    });
+  }
+
   QueryBuilder<TaskCollection, String, QQueryOperations> descriptionProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'description');
@@ -1825,6 +2000,12 @@ extension TaskCollectionQueryProperty
   QueryBuilder<TaskCollection, bool, QQueryOperations> isCompletedProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'isCompleted');
+    });
+  }
+
+  QueryBuilder<TaskCollection, bool, QQueryOperations> pendingSyncProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'pendingSync');
     });
   }
 

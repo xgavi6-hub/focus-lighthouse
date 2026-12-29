@@ -15,6 +15,8 @@ class TaskCollection {
     this.estimatedDurationMinutes,
     required this.createdAt,
     this.updatedAt,
+    this.deletedAt,
+    this.pendingSync = false,
     required this.userId,
   });
 
@@ -39,6 +41,27 @@ class TaskCollection {
 
   DateTime? updatedAt;
 
+  DateTime? deletedAt;
+
+  late bool pendingSync;
+
   @Index()
   late String userId;
+}
+
+/// Write the mutation and its retry marker in the same Isar transaction.
+extension TaskMutation on TaskCollection {
+  void markChanged({bool delete = false}) {
+    final now = DateTime.now();
+    final previous = updatedAt;
+    updatedAt = previous != null && !now.isAfter(previous)
+        ? previous.add(const Duration(microseconds: 1))
+        : now;
+    if (delete) {
+      deletedAt = updatedAt;
+      title = '';
+      description = '';
+    }
+    pendingSync = true;
+  }
 }

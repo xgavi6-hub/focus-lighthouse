@@ -86,6 +86,8 @@ class _AiPlanningFormState extends ConsumerState<AiPlanningForm> {
     final plan = currentState.result;
     if (plan == null || plan.blocks.isEmpty) return;
 
+    final account = ref.read(accountSessionProvider);
+    if (!account.active) return;
     final taskNotifier = ref.read(taskProvider.notifier);
     final breakLabels = {'Recovery Break', 'Short Break', 'Stretch & Hydrate'};
 
@@ -93,48 +95,30 @@ class _AiPlanningFormState extends ConsumerState<AiPlanningForm> {
         ref.read(taskProvider).valueOrNull ?? [];
     final existingTitles = existing.map((t) => t.title).toSet();
 
-    // ignore: avoid_print
-    print('[IMPORT TRACE] AI plan order: ${plan.blocks.where((b) => !breakLabels.contains(b.label)).map((b) => b.label).join(" → ")}');
-
     int imported = 0;
-    final importTitles = <String>[];
+    final importedIds = <String>[];
     for (final block in plan.blocks) {
       if (breakLabels.contains(block.label)) continue;
       if (existingTitles.contains(block.label)) continue;
 
-      importTitles.add(block.label);
-      await taskNotifier.addTask(
+      if (!mounted || !account.active) return;
+      final id = await taskNotifier.addTask(
         title: block.label,
         description: block.rationale,
         estimatedDurationMinutes: block.durationMinutes,
         priority: TaskPriority.medium,
       );
+      importedIds.add(id);
       imported++;
-      // ignore: avoid_print
-      print('[IMPORT TRACE] addTask #$imported: "${block.label}"');
     }
 
-    if (!mounted) return;
+    if (!mounted || !account.active) return;
 
     if (imported > 0) {
-      await Future.delayed(const Duration(milliseconds: 200));
-      final allTasks = ref.read(taskProvider).valueOrNull ?? [];
-      // ignore: avoid_print
-      print('[IMPORT TRACE] provider task order: ${allTasks.map((t) => t.title).join(" → ")}');
-      final importedTasks = allTasks
-          .where((t) => importTitles.contains(t.title))
-          .toList();
-      // ignore: avoid_print
-      print('[IMPORT TRACE] filtered imported: ${importedTasks.map((t) => t.title).join(" → ")}');
-
-      if (importedTasks.isNotEmpty) {
-        final groupName = 'AI Plan ${DateTime.now().toString().substring(0, 16)}';
-        ref.read(taskGroupProvider.notifier).assignTaskList(
-          importedTasks.map((t) => t.id).toList(),
-          groupName,
-          userId: ref.read(currentUserIdProvider),
-        );
-      }
+      final groupName = 'AI Plan ${DateTime.now().toString().substring(0, 16)}';
+      ref.read(taskGroupProvider.notifier).assignTaskList(
+        importedIds, groupName, userId: account.userId,
+      );
 
       if (mounted) {
         final loc = ref.read(appLocalizationsProvider);
@@ -146,7 +130,7 @@ class _AiPlanningFormState extends ConsumerState<AiPlanningForm> {
           ),
         );
         await Future.delayed(const Duration(milliseconds: 400));
-        if (mounted) Navigator.of(context).pop();
+        if (mounted && account.active) Navigator.of(context).pop();
       }
     } else {
       final loc = ref.read(appLocalizationsProvider);

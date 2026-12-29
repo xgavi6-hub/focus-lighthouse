@@ -5,6 +5,7 @@ class TimerDisplay extends StatelessWidget {
   final int remainingSeconds;
   final int totalSeconds;
   final double size;
+  final String? label;
   final AppLocalizations loc;
 
   const TimerDisplay({
@@ -12,6 +13,7 @@ class TimerDisplay extends StatelessWidget {
     required this.remainingSeconds,
     required this.totalSeconds,
     this.size = 220,
+    this.label,
     required this.loc,
   });
 
@@ -55,17 +57,24 @@ class TimerDisplay extends StatelessWidget {
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                displayText,
-                style: theme.textTheme.displaySmall?.copyWith(
-                  fontWeight: FontWeight.w300,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                  color: colorScheme.onSurface,
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    displayText,
+                    maxLines: 1,
+                    style: theme.textTheme.displaySmall?.copyWith(
+                      fontWeight: FontWeight.w300,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: colorScheme.onSurface,
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(height: 4),
               Text(
-                _sessionLabel,
+                label ?? _sessionLabel,
                 style: theme.textTheme.labelMedium?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),

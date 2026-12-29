@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:focus_lighthouse/core/services/diagnostics.dart';
 import 'package:focus_lighthouse/core/services/platform/fortress_platform_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -15,7 +16,9 @@ Future<List<String>> loadWhitelist() async {
 /// Saves the whitelist to SharedPreferences.
 Future<void> saveWhitelist(List<String> packages) async {
   final prefs = await SharedPreferences.getInstance();
-  await prefs.setStringList(_whitelistKey, packages);
+  if (!await prefs.setStringList(_whitelistKey, packages)) {
+    throw StateError('Whitelist was not saved');
+  }
 }
 
 /// Page for selecting which apps the user can access during
@@ -32,6 +35,8 @@ class _AppWhitelistPageState extends ConsumerState<AppWhitelistPage> {
   List<Map<String, dynamic>> _allApps = [];
   Set<String> _selectedPackages = {};
   bool _isLoading = true;
+  bool _saving = false;
+  bool _loadFailed = false;
   String _searchQuery = '';
 
   @override
@@ -41,30 +46,48 @@ class _AppWhitelistPageState extends ConsumerState<AppWhitelistPage> {
   }
 
   Future<void> _load() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _loadFailed = false;
+    });
 
     try {
       _allApps = await ref.read(fortressPlatformProvider).getInstalledApps();
-      _allApps.sort((a, b) =>
-          (a['appName'] ?? '').compareTo(b['appName'] ?? ''));
-    } catch (_) {
-      _allApps = [];
+      _allApps.sort(
+        (a, b) => (a['appName'] ?? '').compareTo(b['appName'] ?? ''),
+      );
+    } catch (error) {
+      reportFailure('Load installed apps', error);
+      _loadFailed = true;
     }
 
-    _selectedPackages = (await loadWhitelist()).toSet();
-
-    setState(() => _isLoading = false);
+    try {
+      _selectedPackages = (await loadWhitelist()).toSet();
+    } catch (error) {
+      reportFailure('Read app whitelist', error);
+      _loadFailed = true;
+    }
+    if (mounted) setState(() => _isLoading = false);
   }
 
-  void _toggleApp(String packageName) {
-    setState(() {
-      if (_selectedPackages.contains(packageName)) {
-        _selectedPackages.remove(packageName);
-      } else {
-        _selectedPackages.add(packageName);
+  Future<void> _save(Set<String> next) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await saveWhitelist(next.toList());
+      if (mounted) setState(() => _selectedPackages = next);
+    } catch (error) {
+      reportFailure('Save app whitelist', error);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not save allowed apps. Try again.'),
+          ),
+        );
       }
-    });
-    saveWhitelist(_selectedPackages.toList());
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   List<Map<String, dynamic>> get _filteredApps {
@@ -82,11 +105,15 @@ class _AppWhitelistPageState extends ConsumerState<AppWhitelistPage> {
     final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Allowed Apps'),
-        centerTitle: true,
-      ),
-      body: _isLoading
+      appBar: AppBar(title: const Text('Allowed Apps'), centerTitle: true),
+      body: _loadFailed
+          ? Center(
+              child: FilledButton(
+                onPressed: _load,
+                child: const Text('Retry loading apps'),
+              ),
+            )
+          : _isLoading
           ? const Center(child: CircularProgressIndicator())
           : Column(
               children: [
@@ -123,10 +150,7 @@ class _AppWhitelistPageState extends ConsumerState<AppWhitelistPage> {
                       const Spacer(),
                       if (_selectedPackages.isNotEmpty)
                         TextButton(
-                          onPressed: () {
-                            setState(() => _selectedPackages.clear());
-                            saveWhitelist([]);
-                          },
+                          onPressed: _saving ? null : () => _save({}),
                           child: const Text('Clear All'),
                         ),
                     ],
@@ -141,8 +165,9 @@ class _AppWhitelistPageState extends ConsumerState<AppWhitelistPage> {
                           child: Text(
                             'No apps found',
                             style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.onSurface
-                                  .withValues(alpha: 0.4),
+                              color: theme.colorScheme.onSurface.withValues(
+                                alpha: 0.4,
+                              ),
                             ),
                           ),
                         )
@@ -152,33 +177,42 @@ class _AppWhitelistPageState extends ConsumerState<AppWhitelistPage> {
                             final app = _filteredApps[index];
                             final pkg = app['packageName'] ?? '';
                             final name = app['appName'] ?? pkg;
-                            final isSelected =
-                                _selectedPackages.contains(pkg);
+                            final isSelected = _selectedPackages.contains(pkg);
 
                             return CheckboxListTile(
                               title: Text(name),
                               subtitle: Text(
                                 pkg,
                                 style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.onSurface
-                                      .withValues(alpha: 0.5),
+                                  color: theme.colorScheme.onSurface.withValues(
+                                    alpha: 0.5,
+                                  ),
                                 ),
                               ),
                               value: isSelected,
-                              onChanged: (_) => _toggleApp(pkg),
+                              onChanged: _saving
+                                  ? null
+                                  : (selected) {
+                                      final next = Set.of(_selectedPackages);
+                                      if (selected == true) {
+                                        next.add(pkg);
+                                      } else {
+                                        next.remove(pkg);
+                                      }
+                                      _save(next);
+                                    },
                               secondary: CircleAvatar(
                                 backgroundColor: isSelected
                                     ? theme.colorScheme.primaryContainer
                                     : theme.colorScheme.surfaceContainerHighest,
                                 child: Icon(
-                                  isSelected
-                                      ? Icons.check
-                                      : Icons.apps,
+                                  isSelected ? Icons.check : Icons.apps,
                                   size: 18,
                                   color: isSelected
                                       ? theme.colorScheme.primary
-                                      : theme.colorScheme.onSurface
-                                          .withValues(alpha: 0.5),
+                                      : theme.colorScheme.onSurface.withValues(
+                                          alpha: 0.5,
+                                        ),
                                 ),
                               ),
                             );

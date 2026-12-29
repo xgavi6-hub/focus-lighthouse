@@ -26,7 +26,7 @@ class TaskUseCase {
     return _repository.deleteTask(id: id);
   }
 
-  Future<void> toggleTaskCompletion({required String id}) async {
-    await _repository.toggleTaskCompletion(id: id);
+  Future<void> updateCompletion({required String id, bool? completed}) {
+    return _repository.updateCompletion(id: id, completed: completed);
   }
 }

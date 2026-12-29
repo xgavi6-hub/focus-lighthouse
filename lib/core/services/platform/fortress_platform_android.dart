@@ -1,20 +1,44 @@
 import 'dart:async';
 
+import 'package:focus_lighthouse/core/services/diagnostics.dart';
+
 import 'package:flutter/services.dart';
 
 import 'fortress_platform_interface.dart';
 
 /// Android implementation using native MethodChannel / EventChannel.
 class FortressPlatformAndroid implements IFortressPlatform {
-  static const _channel = MethodChannel('com.example.focus_lighthouse/fortress');
-  static const _timerEvents =
-      EventChannel('com.example.focus_lighthouse/fortressTimerTick');
+  static const _channel = MethodChannel(
+    'com.example.focus_lighthouse/fortress',
+  );
+  static const _timerEvents = EventChannel(
+    'com.example.focus_lighthouse/fortressTimerTick',
+  );
+
+  // One native subscription, with distinct typed streams for focus and break.
+  static final _events = _timerEvents
+      .receiveBroadcastStream()
+      .where((event) => event is Map)
+      .cast<Map>();
+
+  Stream<({int value, String? sessionId, bool remote})> get focusEvents =>
+      _events
+          .where((event) => event['focus'] is int && event['focus'] <= 0)
+          .map(
+            (event) => (
+              value: event['focus'] as int,
+              sessionId: event['sessionId'] as String?,
+              remote: event['remote'] == true,
+            ),
+          );
 
   // --------------- Overlay permission ---------------
 
   @override
   Future<bool> get isOverlayPermissionGranted async {
-    final result = await _channel.invokeMethod<bool>('isOverlayPermissionGranted');
+    final result = await _channel.invokeMethod<bool>(
+      'isOverlayPermissionGranted',
+    );
     return result ?? false;
   }
 
@@ -28,20 +52,51 @@ class FortressPlatformAndroid implements IFortressPlatform {
   @override
   Future<void> startFortress({
     required int durationMinutes,
+    int? remainingSeconds,
+    bool paused = false,
+    bool remote = false,
+    String? sessionId,
     List<String> whitelist = const [],
     String? locale,
   }) async {
     await _channel.invokeMethod('startFortress', {
       'durationMinutes': durationMinutes,
       'whitelist': whitelist,
-      if (locale != null) 'locale': locale,
+      'remainingSeconds': ?remainingSeconds,
+      'remote': remote,
+      'sessionId': ?sessionId,
+      'paused': paused,
+      'locale': ?locale,
+    });
+  }
+
+  @override
+  Future<void> startGroupFortress({
+    required int remainingSeconds,
+    required bool paused,
+    String? sessionId,
+  }) async {
+    await _channel.invokeMethod('startFortress', {
+      'durationMinutes': (remainingSeconds / 60).ceil(),
+      'groupSeconds': remainingSeconds,
+      'paused': paused,
+      'sessionId': ?sessionId,
+    });
+  }
+
+  @override
+  Future<void> setGroupTimerPaused({
+    required bool paused,
+    required bool isBreak,
+  }) async {
+    await _channel.invokeMethod('setGroupTimerPaused', {
+      'paused': paused,
+      'isBreak': isBreak,
     });
   }
 
   @override
   Future<void> stopFortress() async {
-    // ignore: avoid_print
-    print('[STOP FORTRESS] called\n${StackTrace.current}');
     await _channel.invokeMethod('stopFortress');
   }
 
@@ -49,24 +104,18 @@ class FortressPlatformAndroid implements IFortressPlatform {
 
   @override
   Future<List<Map<String, dynamic>>> getInstalledApps() async {
-    try {
-      final result = await _channel.invokeMethod('getInstalledApps');
-      if (result == null) return [];
-      return List<Map<String, dynamic>>.from(
-        (result as List).map((e) => Map<String, dynamic>.from(e as Map)),
-      );
-    } catch (_) {
-      return [];
-    }
+    final result = await _channel.invokeListMethod<dynamic>('getInstalledApps');
+    if (result == null) return [];
+    return result
+        .map((item) => Map<String, dynamic>.from(item as Map))
+        .toList();
   }
 
   // --------------- Auto-start ---------------
 
   @override
   Future<void> requestAutoStartPermission() async {
-    try {
-      await _channel.invokeMethod('requestAutoStartPermission');
-    } catch (_) {}
+    await _channel.invokeMethod('requestAutoStartPermission');
   }
 
   // --------------- Break timer ---------------
@@ -74,11 +123,13 @@ class FortressPlatformAndroid implements IFortressPlatform {
   @override
   Future<void> startBreakTimer({
     required int durationMinutes,
+    int? remainingSeconds,
     String? locale,
   }) async {
     await _channel.invokeMethod('startBackgroundTimer', {
       'durationMinutes': durationMinutes,
-      if (locale != null) 'locale': locale,
+      'remainingSeconds': ?remainingSeconds,
+      'locale': ?locale,
     });
   }
 
@@ -86,31 +137,32 @@ class FortressPlatformAndroid implements IFortressPlatform {
   Future<void> stopBreakTimer() async {
     try {
       await _channel.invokeMethod('stopBackgroundTimer');
-    } catch (_) {}
-  }
-
-  @override
-  Stream<int> get breakTimerTick => _timerEvents
-      .receiveBroadcastStream()
-      .where((e) => e is int)
-      .map((e) => e as int);
-
-  // --------------- Exit password ---------------
-
-  @override
-  Future<String> getExitPassword() async {
-    try {
-      final result = await _channel.invokeMethod<String>('getExitPassword');
-      return result ?? '0000';
-    } catch (_) {
-      return '0000';
+    } catch (error) {
+      reportFailure('Stop Android background timer', error);
     }
   }
 
   @override
-  Future<void> setExitPassword(String password) async {
-    try {
-      await _channel.invokeMethod('setExitPassword', {'password': password});
-    } catch (_) {}
+  Stream<int> get breakTimerTick => _events
+      .where((event) => event['breakSeconds'] is int)
+      .map((event) => event['breakSeconds'] as int);
+
+  // --------------- Exit password ---------------
+
+  @override
+  Future<bool> verifyExitPassword(String input) =>
+      _checkPin('verifyExitPassword', {'current': input});
+
+  @override
+  Future<bool> changeExitPassword(String current, String replacement) =>
+      _checkPin('changeExitPassword', {
+        'current': current,
+        'replacement': replacement,
+      });
+
+  Future<bool> _checkPin(String method, Map<String, String> arguments) async {
+    final result = await _channel.invokeMethod<bool>(method, arguments);
+    if (result == null) throw StateError('No PIN verification result');
+    return result;
   }
 }

@@ -1,3 +1,5 @@
+import 'package:clock/clock.dart';
+import 'package:focus_lighthouse/core/storage/task_collection.dart';
 import 'package:isar_community/isar.dart';
 import 'package:focus_lighthouse/core/storage/isar_service.dart';
 import 'package:focus_lighthouse/features/focus/data/datasource/focus_datasource.dart';
@@ -7,30 +9,64 @@ import 'package:focus_lighthouse/features/focus/domain/entities/focus_session_en
 
 class FocusIsarDatasource implements FocusDatasource {
   final IsarService _isarService;
+  final String _owner;
 
-  const FocusIsarDatasource(this._isarService);
+  const FocusIsarDatasource(this._isarService, this._owner);
 
   Isar get _isar => _isarService.isar;
 
   @override
   Future<FocusSessionModel?> getActiveSession({required String userId}) async {
+    if (userId.isEmpty || userId != _owner) return null;
     final collection = await _isar.focusSessionCollections
         .where()
         .userIdEqualTo(userId)
         .filter()
-        .group((q) => q
-            .timerStatusEqualTo(TimerStatus.running)
-            .or()
-            .timerStatusEqualTo(TimerStatus.paused))
-        .sortByStartedAtDesc()
+        .checkpointAtIsNotNull()
+        .completedAtIsNull()
+        .durationMinutesBetween(1, 180)
+        .group(
+          (q) => q
+              .timerStatusEqualTo(TimerStatus.running)
+              .or()
+              .timerStatusEqualTo(TimerStatus.paused),
+        )
+        .sortByCheckpointAtDesc()
         .findFirst();
-    return collection != null ? _toModel(collection) : null;
+    if (collection == null) return null;
+    final model = _toModel(collection);
+    final remaining = model.remainingSeconds.clamp(
+      0,
+      model.durationMinutes * 60,
+    );
+    if (model.timerStatus == TimerStatus.paused) {
+      return remaining == 0
+          ? null
+          : model.copyWith(remainingSeconds: remaining);
+    }
+    final captured = collection.checkpointAt!;
+    final elapsed = clock
+        .now()
+        .difference(captured)
+        .inSeconds
+        .clamp(0, remaining);
+    if (elapsed < remaining) {
+      return model.copyWith(remainingSeconds: remaining - elapsed);
+    }
+    // The UI still needs to commit this completion. Use its actual calendar
+    // day, even when the next launch happens several days later.
+    return model.copyWith(
+      remainingSeconds: 0,
+      timerStatus: TimerStatus.completed,
+      completedAt: captured.add(Duration(seconds: remaining)),
+    );
   }
 
   @override
   Future<List<FocusSessionModel>> getSessionHistory({
     required String userId,
   }) async {
+    if (userId.isEmpty || userId != _owner) return [];
     final collections = await _isar.focusSessionCollections
         .where()
         .userIdEqualTo(userId)
@@ -41,30 +77,72 @@ class FocusIsarDatasource implements FocusDatasource {
 
   @override
   Future<void> saveSession({required FocusSessionModel session}) async {
-    final existing = await _isar.focusSessionCollections
-        .where()
-        .sessionIdEqualTo(session.id)
-        .findFirst();
-    final collection = _toCollection(session);
-    if (existing != null) {
-      collection.id = existing.id;
+    if (_owner.isEmpty || session.userId != _owner) {
+      throw StateError('Session owner mismatch');
     }
+    final active =
+        session.timerStatus == TimerStatus.running ||
+        session.timerStatus == TimerStatus.paused;
+    final captured = active ? clock.now() : null;
     await _isar.writeTxn(() async {
-      await _isar.focusSessionCollections.put(collection);
+      final old = await _isar.focusSessionCollections.getBySessionId(
+        session.id,
+      );
+      if (old != null && old.userId != _owner) {
+        throw StateError('Session owner mismatch');
+      }
+      // A delayed pause must never downgrade a completed session.
+      if (old?.completedAt != null) return;
+      if (active && old == null) {
+        // There can only be one local timer per account. Never touch finished
+        // rows, even if they are still waiting for an upload.
+        await _isar.focusSessionCollections
+            .where()
+            .userIdEqualTo(_owner)
+            .filter()
+            .completedAtIsNull()
+            .group(
+              (q) => q
+                  .timerStatusEqualTo(TimerStatus.running)
+                  .or()
+                  .timerStatusEqualTo(TimerStatus.paused),
+            )
+            .deleteAll();
+      }
+      final row = _toCollection(session)
+        ..checkpointAt = captured
+        ..isFocusSession = session.isFocusSession
+        ..pendingSync =
+            session.timerStatus == TimerStatus.completed &&
+            session.completedAt != null;
+      if (old != null) row.id = old.id;
+      await _isar.focusSessionCollections.put(row);
+
+      // Commit the linked task and both retry markers atomically. A crash
+      // between writes must never leave a completed timer on an open task.
+      final taskId = row.taskId;
+      if (!row.pendingSync || taskId == null) return;
+      final task = await _isar.taskCollections.getByTaskId(taskId);
+      if (task != null &&
+          task.userId == _owner &&
+          task.deletedAt == null &&
+          !task.isCompleted) {
+        task.isCompleted = true;
+        task.markChanged();
+        await _isar.taskCollections.put(task);
+      }
     });
   }
 
   @override
   Future<void> deleteSession({required String id}) async {
-    final existing = await _isar.focusSessionCollections
-        .where()
-        .sessionIdEqualTo(id)
-        .findFirst();
-    if (existing != null) {
-      await _isar.writeTxn(() async {
-        await _isar.focusSessionCollections.delete(existing.id);
-      });
-    }
+    if (_owner.isEmpty) return;
+    await _isar.writeTxn(() async {
+      final row = await _isar.focusSessionCollections.getBySessionId(id);
+      if (row != null && row.userId == _owner && row.completedAt == null) {
+        await _isar.focusSessionCollections.delete(row.id);
+      }
+    });
   }
 
   FocusSessionCollection _toCollection(FocusSessionModel model) {
@@ -92,6 +170,7 @@ class FocusIsarDatasource implements FocusDatasource {
       pausedAt: collection.pausedAt,
       completedAt: collection.completedAt,
       userId: collection.userId,
+      isFocusSession: collection.isFocusSession ?? true,
     );
   }
 }

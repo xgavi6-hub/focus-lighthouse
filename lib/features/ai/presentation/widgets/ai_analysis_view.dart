@@ -10,7 +10,7 @@ import 'package:focus_lighthouse/shared/widgets/app_error_widget.dart';
 ///
 /// Shows:
 /// - Productivity score with a circular gauge and burnout check
-/// - Key metrics: completion rate, total time, average session
+/// - Key metrics: completed sessions, total time, average session
 /// - Peak productivity hours with visual bars
 /// - Fatigue and burnout risk indicators
 /// - Actionable, coach-style suggestions
@@ -61,29 +61,29 @@ class AiAnalysisView extends ConsumerWidget {
               const SizedBox(height: 16),
 
               // Score + burnout row
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: _ScoreGauge(
-                      score: analysis.productivityScore,
-                      trend: analysis.trendDirection,
+              if (analysis.productivityScore != null) ...[
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: _ScoreGauge(
+                        score: analysis.productivityScore!,
+                        trend: analysis.trendDirection,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    flex: 2,
-                    child: _BurnoutCard(
-                      completionRate: analysis.completionRate,
-                      trend: analysis.trendDirection,
-                      totalMinutes: analysis.totalFocusMinutes,
-                      burnoutRisk: analysis.behaviorSignals?.burnoutRisk,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: _BurnoutCard(
+                        trend: analysis.trendDirection,
+                        burnoutRisk: analysis.behaviorSignals?.burnoutRisk,
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
+                  ],
+                ),
+                const SizedBox(height: 16),
+              ],
 
               // Metrics cards
               Row(
@@ -91,9 +91,8 @@ class AiAnalysisView extends ConsumerWidget {
                   Expanded(
                     child: _MetricTile(
                       icon: Icons.check_circle_outline,
-                      label: 'Completion',
-                      value:
-                          '${(analysis.completionRate * 100).toStringAsFixed(0)}%',
+                      label: loc.completedLabel,
+                      value: analysis.completedCount.toString(),
                       color: theme.colorScheme.primary,
                     ),
                   ),
@@ -265,17 +264,13 @@ class _ScoreGauge extends StatelessWidget {
   }
 }
 
-/// Burnout risk card based on completion rate and trend.
+/// Burnout risk card based on available behavior signals and trend.
 class _BurnoutCard extends StatelessWidget {
-  final double completionRate;
   final String trend;
-  final int totalMinutes;
   final double? burnoutRisk;
 
   const _BurnoutCard({
-    required this.completionRate,
     required this.trend,
-    required this.totalMinutes,
     this.burnoutRisk,
   });
 
@@ -288,8 +283,6 @@ class _BurnoutCard extends StatelessWidget {
       return 'Low';
     }
     // Fallback to heuristic
-    if (totalMinutes > 600 && completionRate < 0.5) return 'High';
-    if (totalMinutes > 400 && completionRate < 0.6) return 'Moderate';
     if (trend == 'declining') return 'Watch';
     return 'Low';
   }
@@ -570,12 +563,13 @@ class _SuggestionsCard extends StatelessWidget {
     }
 
     // Completion rate suggestion
-    if (analysis.completionRate < 0.6 && analysis.totalFocusMinutes > 0) {
+    final rate = analysis.completionRate;
+    if (rate != null && rate < 0.6 && analysis.totalFocusMinutes > 0) {
       suggestions.add(_Suggestion(
         icon: Icons.task_alt,
         title: 'Focus on finishing, not duration',
         body:
-            'Your completion rate is ${(analysis.completionRate * 100).toStringAsFixed(0)}%. '
+            'Your completion rate is ${(rate * 100).toStringAsFixed(0)}%. '
             'Try shorter, fully-completed sessions — they build momentum better than long abandoned ones.',
         color: Colors.orange,
       ));

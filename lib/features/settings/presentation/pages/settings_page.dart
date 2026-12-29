@@ -1,3 +1,6 @@
+import 'package:focus_lighthouse/core/services/fortress/fortress_session_manager.dart';
+import 'package:focus_lighthouse/shared/providers/current_user_provider.dart';
+import 'package:focus_lighthouse/features/ai/presentation/pages/ai_settings_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -62,6 +65,14 @@ class SettingsPage extends ConsumerWidget {
                     if (v != null) ref.read(localeProvider.notifier).setLanguage(v);
                   },
                 ),
+              ),
+              const Divider(),
+
+              ListTile(
+                leading: const Icon(Icons.auto_awesome_outlined),
+                title: Text(loc.aiSettings),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => AiSettingsPage.open(context),
               ),
               const Divider(),
 
@@ -252,16 +263,27 @@ class SettingsPage extends ConsumerWidget {
                   if (step2 != true || !context.mounted) return;
 
                   try {
+                    final account = ref.read(accountSessionProvider);
+                    final manager = ref.read(fortressSessionManagerProvider);
+                    if (manager.isActive) {
+                      try {
+                        await manager.endSession(SessionEndReason.userStopped)
+                            .timeout(const Duration(seconds: 3));
+                      } catch (_) {
+                        // Sign-out must still work offline. Heartbeats stop locally.
+                      }
+                    }
+                    if (!account.active || !context.mounted) return;
                     await ref.read(authServiceProvider).signOut();
                     if (context.mounted) {
                       // Pop back to root — AuthGate will show SignInPage
                       Navigator.of(context)
                           .popUntil((route) => route.isFirst);
                     }
-                  } catch (e) {
+                  } catch (_) {
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('${loc.signOutFailedPrefix}$e')),
+                        SnackBar(content: Text(loc.signOutFailed)),
                       );
                     }
                   }
@@ -315,11 +337,12 @@ class _ChangePasswordScreenState extends ConsumerState<_ChangePasswordScreen> {
   }
 
   Future<void> _submit() async {
+    if (_loading) return;
     final old = _oldC.text;
     final newPwd = _newC.text;
     final confirm = _confirmC.text;
 
-    if (newPwd.length != 4 || int.tryParse(newPwd) == null) {
+    if (newPwd.length != 4 || newPwd.contains(RegExp(r'[^0-9]'))) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(widget.loc.passwordMustBe4Digits)),
       );
@@ -333,19 +356,26 @@ class _ChangePasswordScreenState extends ConsumerState<_ChangePasswordScreen> {
     }
 
     setState(() => _loading = true);
-    final stored = await ref.read(fortressPlatformProvider).getExitPassword();
-    if (old != stored) {
-      if (mounted) {
-        setState(() => _loading = false);
+    try {
+      final changed = await ref.read(fortressPlatformProvider)
+          .changeExitPassword(old, newPwd);
+      if (!mounted) return;
+      if (changed) {
+        Navigator.of(context).pop(true);
+      } else {
+        _oldC.clear();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(widget.loc.wrongPassword)),
         );
       }
-      return;
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(widget.loc.pinStorageError)),
+      );
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
-
-    await ref.read(fortressPlatformProvider).setExitPassword(newPwd);
-    if (mounted) Navigator.of(context).pop(true);
   }
 
   @override
@@ -363,6 +393,7 @@ class _ChangePasswordScreenState extends ConsumerState<_ChangePasswordScreen> {
             children: [
               TextField(
                 controller: _oldC,
+                enabled: !_loading,
                 obscureText: true,
                 keyboardType: TextInputType.number,
                 maxLength: 4,
@@ -374,6 +405,7 @@ class _ChangePasswordScreenState extends ConsumerState<_ChangePasswordScreen> {
               const SizedBox(height: 16),
               TextField(
                 controller: _newC,
+                enabled: !_loading,
                 obscureText: true,
                 keyboardType: TextInputType.number,
                 maxLength: 4,
@@ -385,6 +417,7 @@ class _ChangePasswordScreenState extends ConsumerState<_ChangePasswordScreen> {
               const SizedBox(height: 16),
               TextField(
                 controller: _confirmC,
+                enabled: !_loading,
                 obscureText: true,
                 keyboardType: TextInputType.number,
                 maxLength: 4,

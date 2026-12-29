@@ -85,7 +85,7 @@ class TaskCard extends ConsumerWidget {
                         ),
                       ),
                     ],
-                    if (task.estimatedDurationMinutes != null) ...[
+                    if (task.timerMinutes != null) ...[
                       const SizedBox(height: 6),
                       Row(
                         children: [
@@ -96,7 +96,7 @@ class TaskCard extends ConsumerWidget {
                           ),
                           const SizedBox(width: 4),
                           Text(
-                            '${task.estimatedDurationMinutes} min',
+                            '${task.timerMinutes} ${loc.minAbbr}',
                             style: theme.textTheme.labelSmall?.copyWith(
                               color: colorScheme.onSurfaceVariant,
                             ),

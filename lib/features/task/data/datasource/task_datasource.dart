@@ -5,5 +5,7 @@ abstract class TaskDatasource {
   Future<TaskModel> getTaskById({required String id});
   Future<void> createTask({required TaskModel task});
   Future<void> updateTask({required TaskModel task});
+  /// A null target toggles the current value in the database transaction.
+  Future<void> updateCompletion({required String id, bool? completed});
   Future<void> deleteTask({required String id});
 }

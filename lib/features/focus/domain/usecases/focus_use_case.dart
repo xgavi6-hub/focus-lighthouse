@@ -26,6 +26,8 @@ class FocusUseCase {
 
   Stream<FocusTimerState> get timerStateStream => _timerService.stateStream;
 
+  int get remainingSeconds => _timerService.remainingSeconds;
+
   TimerStatus get timerStatus => _timerService.status;
 
   void startTimer({required int totalSeconds}) {

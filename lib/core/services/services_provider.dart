@@ -1,6 +1,8 @@
+import 'package:focus_lighthouse/core/providers/settings_defaults.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:focus_lighthouse/core/services/diagnostics.dart';
 import 'package:focus_lighthouse/core/services/achievement_notification_handler.dart';
 import 'package:focus_lighthouse/core/services/achievement_notification_handler_impl.dart';
 import 'package:focus_lighthouse/core/services/app_lifecycle_handler.dart';
@@ -14,14 +16,20 @@ import 'package:focus_lighthouse/core/services/reminder_scheduler_impl.dart';
 
 // ── Notification ──
 
-final notificationServiceProvider = Provider<NotificationService>((ref) {
-  final service = NotificationServiceImpl();
-  ref.onDispose(() {
-    service.cancelAll();
-    service.dispose();
-  });
+NotificationService bindNotifications(
+  Ref ref,
+  NotificationServiceImpl service,
+) {
+  ref.listen(settingsBridgeProvider, (_, next) {
+    service.preferences = next;
+  }, fireImmediately: true);
+  ref.onDispose(service.dispose);
   return service;
-});
+}
+
+final notificationServiceProvider = Provider<NotificationService>(
+  (ref) => bindNotifications(ref, NotificationServiceImpl()),
+);
 
 final notificationInitializedProvider = FutureProvider<void>((ref) async {
   final service = ref.watch(notificationServiceProvider);
@@ -30,7 +38,9 @@ final notificationInitializedProvider = FutureProvider<void>((ref) async {
 
 /// Exposes notification tap events for navigation routing.
 /// Emits [NotificationPayload] when the user taps a local notification.
-final notificationTapStreamProvider = Provider<Stream<NotificationPayload?>>((ref) {
+final notificationTapStreamProvider = Provider<Stream<NotificationPayload?>>((
+  ref,
+) {
   final service = ref.watch(notificationServiceProvider);
   return service.onNotificationTap;
 });
@@ -70,9 +80,9 @@ final reminderSchedulerProvider = Provider<ReminderScheduler>((ref) {
 
 final achievementNotificationHandlerProvider =
     Provider<AchievementNotificationHandler>((ref) {
-  final notificationService = ref.watch(notificationServiceProvider);
-  return AchievementNotificationHandlerImpl(notificationService);
-});
+      final notificationService = ref.watch(notificationServiceProvider);
+      return AchievementNotificationHandlerImpl(notificationService);
+    });
 
 // ── Background Focus Coordinator ──
 
@@ -97,8 +107,8 @@ class FocusBackgroundCoordinator {
   FocusBackgroundCoordinator({
     required BackgroundFocusService backgroundService,
     required AppLifecycleHandler lifecycleHandler,
-  })  : _backgroundService = backgroundService,
-        _lifecycleHandler = lifecycleHandler;
+  }) : _backgroundService = backgroundService,
+       _lifecycleHandler = lifecycleHandler;
 
   /// Called by the focus provider to register timer state tracking.
   /// [onBackgroundEntered] — callback when app backgrounds (save timer state).
@@ -108,8 +118,6 @@ class FocusBackgroundCoordinator {
     required void Function() onForegroundEntered,
   }) {
     _subscription?.cancel();
-    // ignore: avoid_print
-    print('[STREAM] FocusBackgroundCoordinator subscribing to lifecycle stateStream');
     try {
       _subscription = _lifecycleHandler.stateStream.listen((state) {
         if (state == AppLifecycleState.paused ||
@@ -118,21 +126,17 @@ class FocusBackgroundCoordinator {
         } else if (state == AppLifecycleState.resumed) {
           onForegroundEntered();
         }
-      });
-      // ignore: avoid_print
-      print('[STREAM OK] lifecycle stateStream');
-    } catch (e, st) {
-      // ignore: avoid_print
-      print('[STREAM FAIL] lifecycle stateStream');
-      // ignore: avoid_print
-      print(e);
-      // ignore: avoid_print
-      print(st);
+      }, onError: (Object error) => reportFailure('App lifecycle', error));
+    } catch (error) {
+      reportFailure('Subscribe to app lifecycle', error);
     }
   }
 
   /// Snapshots the current timer state for later recovery.
-  void snapshotTimer({required int remainingSeconds, required int totalSeconds}) {
+  void snapshotTimer({
+    required int remainingSeconds,
+    required int totalSeconds,
+  }) {
     _backgroundService.snapshotOnBackground(
       remainingSeconds: remainingSeconds,
       totalSeconds: totalSeconds,
@@ -148,15 +152,17 @@ class FocusBackgroundCoordinator {
   /// Adjusted remaining seconds accounting for background time.
   /// [fallbackRemaining] is used when no in-memory snapshot exists
   /// (e.g. cold start from a persisted session).
-  int adjustedRemainingWithFallback(int fallbackRemaining) =>
-      _backgroundService.calculateAdjustedRemaining(
-        fallbackRemaining: fallbackRemaining,
-      );
+  int adjustedRemainingWithFallback(int fallbackRemaining) => _backgroundService
+      .calculateAdjustedRemaining(fallbackRemaining: fallbackRemaining);
 
   /// Clears the background snapshot.
   void clearSnapshot() => _backgroundService.clearSnapshot();
 
-  void dispose() {
+  void detach() {
     _subscription?.cancel();
+    _subscription = null;
+    clearSnapshot();
   }
+
+  void dispose() => detach();
 }

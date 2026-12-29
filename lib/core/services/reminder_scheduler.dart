@@ -27,6 +27,7 @@ abstract class ReminderScheduler {
   /// [title] and [body] allow callers to pass localized strings.
   Future<void> scheduleStreakWarning({
     required int checkHour,
+    bool tomorrow = false,
     String? title,
     String? body,
   });

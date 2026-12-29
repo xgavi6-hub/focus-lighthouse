@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:focus_lighthouse/core/services/ai/providers/ai_provider_config.dart';
 import 'package:focus_lighthouse/core/storage/ai_cache_collection.dart';
 import 'package:focus_lighthouse/core/storage/isar_service.dart';
@@ -21,13 +23,17 @@ class AiCacheManager {
         _ttl = ttl;
 
   static String computeCacheKey({
-    required AiProviderType provider,
+    required AiProviderConfig provider,
     required String feature,
     required String normalizedInput,
     required String userId,
   }) {
-    final inputHash = _fastHash(normalizedInput);
-    return '${provider.name}_${feature}_${inputHash}_$userId';
+    final inputHash = _fastHash(jsonEncode([
+      AiProviderConfig.endpointFor(provider.baseUrl).toString(),
+      provider.model,
+      normalizedInput,
+    ]));
+    return '${provider.providerName}_${feature}_${inputHash}_$userId';
   }
 
   /// Try to retrieve a cached response, or null if no valid cache exists.
@@ -56,7 +62,7 @@ class AiCacheManager {
   Future<void> set({
     required String cacheKey,
     required String responseJson,
-    required AiProviderType provider,
+    required AiProviderConfig provider,
     required String userId,
     int tokensUsed = 0,
   }) async {
@@ -75,7 +81,7 @@ class AiCacheManager {
         cacheKey: cacheKey,
         responseJson: responseJson,
         tokensUsed: tokensUsed,
-        providerUsed: provider.name,
+        providerUsed: provider.providerName,
         createdAt: DateTime.now(),
         expiresAt: DateTime.now().add(_ttl),
         userId: userId,

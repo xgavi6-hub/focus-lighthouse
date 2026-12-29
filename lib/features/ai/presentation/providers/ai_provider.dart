@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:focus_lighthouse/core/services/diagnostics.dart';
 import 'package:focus_lighthouse/core/domain/entities/ai_insight.dart';
 import 'package:focus_lighthouse/core/domain/entities/ai_planning_input.dart';
 import 'package:focus_lighthouse/core/domain/entities/ai_planning_output.dart';
@@ -9,6 +10,7 @@ import 'package:focus_lighthouse/core/localization/app_localizations.dart';
 import 'package:focus_lighthouse/core/services/ai/ai_service.dart';
 import 'package:focus_lighthouse/core/services/ai/ai_service_provider.dart';
 import 'package:focus_lighthouse/core/services/ai/ai_streaming_response.dart';
+import 'package:focus_lighthouse/core/services/ai/providers/openai_compatible_provider.dart';
 import 'package:focus_lighthouse/core/storage/isar_provider.dart';
 import 'package:focus_lighthouse/features/ai/data/datasource/ai_data_access.dart';
 import 'package:focus_lighthouse/features/ai/data/repository_impl/ai_repository_impl.dart';
@@ -55,6 +57,7 @@ final generateInsightsUseCaseProvider = Provider<GenerateInsightsUseCase>((ref) 
 /// Planning state — drives the Plan tab UI.
 final aiPlanStateProvider =
     StateNotifierProvider<AiPlanNotifier, AiPlanState>((ref) {
+  ref.watch(aiProviderConfigProvider);
   return AiPlanNotifier(ref);
 });
 
@@ -93,7 +96,7 @@ class AiPlanNotifier extends StateNotifier<AiPlanState> {
       if (!mounted) return;
       state = state.copyWith(
         status: AiPlanStatus.error,
-        errorMessage: e.toString(),
+        errorMessage: _ref.read(appLocalizationsProvider).aiHttpError,
       );
     }
   }
@@ -107,7 +110,7 @@ class AiPlanNotifier extends StateNotifier<AiPlanState> {
 final aiAnalysisProvider =
     FutureProvider.autoDispose<AiAnalysisResult>((ref) {
   final userId = ref.watch(currentUserIdProvider);
-  final useCase = ref.read(analyzeFocusUseCaseProvider);
+  final useCase = ref.watch(analyzeFocusUseCaseProvider);
   final now = DateTime.now();
   final appLang = ref.read(appLocalizationsProvider);
   final lang = appLang.language == AppLanguage.chinese ? 'zh' : 'en';
@@ -123,7 +126,7 @@ final aiAnalysisProvider =
 final aiInsightsProvider =
     FutureProvider.autoDispose<List<AiInsight>>((ref) {
   final userId = ref.watch(currentUserIdProvider);
-  final useCase = ref.read(generateInsightsUseCaseProvider);
+  final useCase = ref.watch(generateInsightsUseCaseProvider);
   final now = DateTime.now();
   final appLang = ref.read(appLocalizationsProvider);
   final lang = appLang.language == AppLanguage.chinese ? 'zh' : 'en';
@@ -151,7 +154,6 @@ class AiPlanStreamState {
   final String accumulatedText;
   final AiPlanningOutput? result;
   final String? errorMessage;
-  final int retryCount;
   final String? userInput;
   final String? currentPlanRaw;
   final PlanMode mode;
@@ -161,7 +163,6 @@ class AiPlanStreamState {
     this.accumulatedText = '',
     this.result,
     this.errorMessage,
-    this.retryCount = 0,
     this.userInput,
     this.currentPlanRaw,
     this.mode = PlanMode.generate,
@@ -172,7 +173,6 @@ class AiPlanStreamState {
     String? accumulatedText,
     AiPlanningOutput? result,
     String? errorMessage,
-    int? retryCount,
     String? userInput,
     String? currentPlanRaw,
     PlanMode? mode,
@@ -185,7 +185,6 @@ class AiPlanStreamState {
       accumulatedText: accumulatedText ?? this.accumulatedText,
       result: clearResult ? null : (result ?? this.result),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
-      retryCount: retryCount ?? this.retryCount,
       userInput: clearUserInput ? null : (userInput ?? this.userInput),
       currentPlanRaw: currentPlanRaw ?? this.currentPlanRaw,
       mode: mode ?? this.mode,
@@ -204,6 +203,7 @@ class AiPlanStreamState {
 /// ```
 final aiPlanStreamProvider =
     StateNotifierProvider<AiPlanStreamNotifier, AiPlanStreamState>((ref) {
+  ref.watch(aiProviderConfigProvider);
   return AiPlanStreamNotifier(ref);
 });
 
@@ -212,7 +212,7 @@ class AiPlanStreamNotifier extends StateNotifier<AiPlanStreamState> {
   StreamSubscription<AiStreamingChunk>? _chunkSubscription;
   AiStreamingResponse<AiPlanningOutput>? _currentResponse;
 
-  static const _maxRetries = 2;
+  int _generation = 0;
 
   AiPlanStreamNotifier(this._ref) : super(AiPlanStreamState.initial);
 
@@ -223,7 +223,7 @@ class AiPlanStreamNotifier extends StateNotifier<AiPlanStreamState> {
   /// into concrete tasks and prioritize them above existing pending tasks.
   ///
   /// Manages the full lifecycle: thinking → streaming → completed/error.
-  /// On error, auto-retries once before surfacing the error to the UI.
+  /// Retry is explicit to avoid duplicate billable requests.
   Future<void> generate({String? userInput}) async {
     if (state.status == AiStreamStatus.thinking ||
         state.status == AiStreamStatus.streaming) {
@@ -235,6 +235,7 @@ class AiPlanStreamNotifier extends StateNotifier<AiPlanStreamState> {
     final planMode = isRefine ? PlanMode.refine : PlanMode.generate;
 
     _cancelCurrent();
+    final generation = _generation;
 
     state = state.copyWith(
       status: AiStreamStatus.thinking,
@@ -249,131 +250,48 @@ class AiPlanStreamNotifier extends StateNotifier<AiPlanStreamState> {
       final aiService = _ref.read(aiServiceProvider);
       final input = await _buildPlanningInput(effectiveInput, mode: planMode);
 
-      _currentResponse = aiService.planTasksStream(input);
-
-      try {
-        _chunkSubscription = _currentResponse!.chunks.listen(
-          (chunk) {
-            if (!mounted) return;
-
-            if (chunk.isFinal) {
-              var target = (state.userInput != null)
-                  ? _parseMinutesFromInput(state.userInput!)
-                  : null;
-              // For refine mode, extract original total_time as hard constraint
-              if (target == null && state.currentPlanRaw != null) {
-                target = _extractTotalTime(state.currentPlanRaw!);
-                if ((target == null || target <= 0) && state.result != null) {
-                  target = state.result!.totalMinutes;
-                }
-                // ignore: avoid_print
-                print('[CALIBRATE] refine: extracted target=$target');
-              }
-              final result = _parseResult(state.accumulatedText,
-                  targetMinutes: target, mode: state.mode);
-              // ignore: avoid_print
-              print('[BASELINE OUTPUT] blocks=${result.blocks.length} '
-                  'totalMinutes=${result.totalMinutes} target=$target '
-                  'empty=${result.blocks.isEmpty}');
-              state = state.copyWith(
-                status: AiStreamStatus.completed,
-                result: result,
-                // Only update currentPlanRaw on generate (not refine)
-                // to prevent contaminated total_time from spreading
-                currentPlanRaw: state.mode == PlanMode.generate
-                    ? state.accumulatedText
-                    : state.currentPlanRaw,
-              );
-            } else {
-              state = state.copyWith(
-                status: AiStreamStatus.streaming,
-                accumulatedText: state.accumulatedText + chunk.text,
-              );
-            }
-          },
-          onError: (error, stackTrace) {
-            _handleError(error);
-          },
-          onDone: () {
-            if (!mounted) return;
-            if (state.status == AiStreamStatus.streaming) {
-              var target = (state.userInput != null)
-                  ? _parseMinutesFromInput(state.userInput!)
-                  : null;
-              if (target == null && state.currentPlanRaw != null) {
-                target = _extractTotalTime(state.currentPlanRaw!);
-                if ((target == null || target <= 0) && state.result != null) {
-                  target = state.result!.totalMinutes;
-                }
-                // ignore: avoid_print
-                print('[CALIBRATE] refine: extracted target=$target');
-              }
-              final result = _parseResult(state.accumulatedText,
-                  targetMinutes: target, mode: state.mode);
-              // ignore: avoid_print
-              print('[BASELINE OUTPUT] blocks=${result.blocks.length} '
-                  'totalMinutes=${result.totalMinutes} target=$target '
-                  'empty=${result.blocks.isEmpty}');
-              state = state.copyWith(
-                status: AiStreamStatus.completed,
-                result: result,
-                // Only update currentPlanRaw on generate (not refine)
-                // to prevent contaminated total_time from spreading
-                currentPlanRaw: state.mode == PlanMode.generate
-                    ? state.accumulatedText
-                    : state.currentPlanRaw,
-              );
-            }
-          },
-          cancelOnError: false,
+      if (!mounted || generation != _generation) return;
+      final response = aiService.planTasksStream(input);
+      _currentResponse = response;
+      _chunkSubscription = response.chunks.listen((chunk) {
+        if (!mounted || generation != _generation || chunk.isFinal) return;
+        state = state.copyWith(
+          status: AiStreamStatus.streaming,
+          accumulatedText: state.accumulatedText + chunk.text,
         );
-        // ignore: avoid_print
-        print('[STREAM OK] AI chunks stream');
-      } catch (e, st) {
-        // ignore: avoid_print
-        print('[STREAM FAIL] AI chunks stream');
-        // ignore: avoid_print
-        print(e);
-        // ignore: avoid_print
-        print(st);
-      }
-
-      await _currentResponse!.done;
-    } catch (e) {
-      _handleError(e);
-    }
-  }
-
-  void _handleError(Object error) {
-    if (!mounted) return;
-
-    if (state.retryCount < _maxRetries) {
-      final savedInput = state.userInput;
-      state = state.copyWith(
-        retryCount: state.retryCount + 1,
-        status: AiStreamStatus.thinking,
-        accumulatedText: '',
-      );
-      Future.delayed(const Duration(milliseconds: 1500), () {
-        if (mounted && state.status == AiStreamStatus.thinking) {
-          generate(userInput: savedInput);
-        }
+      }, onError: (Object _) {
+        // The same error is delivered through response.done below.
       });
-      return;
-    }
 
-    state = state.copyWith(
-      status: AiStreamStatus.error,
-      errorMessage: _formatError(error),
-    );
+      await response.done;
+      if (!mounted || generation != _generation || response.isCancelled) return;
+      var target = input.targetMinutes;
+      if (target == null && state.currentPlanRaw != null) {
+        target = _extractTotalTime(state.currentPlanRaw!);
+        if ((target == null || target <= 0) && state.result != null) {
+          target = state.result!.totalMinutes;
+        }
+      }
+      final result = _parseResult(state.accumulatedText,
+          targetMinutes: target, mode: state.mode);
+      if (result.blocks.isEmpty) throw const FormatException();
+      state = state.copyWith(
+        status: AiStreamStatus.completed,
+        result: result,
+        currentPlanRaw: state.mode == PlanMode.generate
+            ? state.accumulatedText : state.currentPlanRaw,
+      );
+    } catch (error) {
+      if (!mounted || generation != _generation) return;
+      state = state.copyWith(
+        status: AiStreamStatus.error,
+        errorMessage: _formatError(error),
+      );
+    }
   }
 
-  /// Cancel the current stream and reset to idle.
   void cancel() {
-    try { _chunkSubscription?.cancel(); } catch (_) {}
-    _chunkSubscription = null;
-    try { _currentResponse?.cancel(); } catch (_) {}
-    _currentResponse = null;
+    _cancelCurrent();
     state = AiPlanStreamState.initial;
   }
 
@@ -383,9 +301,16 @@ class AiPlanStreamNotifier extends StateNotifier<AiPlanStreamState> {
   }
 
   void _cancelCurrent() {
-    try { _chunkSubscription?.cancel(); } catch (_) {}
+    _generation++;
+    final subscription = _chunkSubscription;
+    if (subscription != null) {
+      unawaited(bestEffort('Cancel AI stream', subscription.cancel));
+    }
     _chunkSubscription = null;
-    try { _currentResponse?.cancel(); } catch (_) {}
+    final response = _currentResponse;
+    if (response != null) {
+      unawaited(bestEffort('Cancel AI response', response.cancel));
+    }
     _currentResponse = null;
   }
 
@@ -432,11 +357,6 @@ class AiPlanStreamNotifier extends StateNotifier<AiPlanStreamState> {
       currentPlan: mode == PlanMode.refine ? state.currentPlanRaw : null,
       language: languageHint,
     );
-    // ignore: avoid_print
-    print('[BASELINE INPUT] userInput="${input.userInput}" '
-        'targetMinutes=$targetMinutes '
-        'pendingTasks=${pendingTasks.length} recentSessions=${planningSessions.length} '
-        'currentHour=${now.hour}');
     return input;
   }
 
@@ -489,9 +409,6 @@ class AiPlanStreamNotifier extends StateNotifier<AiPlanStreamState> {
         blocks = _staggerDurations(blocks);
         blocks = _roundAllTo5(blocks);
         blocks = _forceTotalCalibration(blocks, targetMinutes);
-        // ignore: avoid_print
-        print('[FINAL] blocks=${blocks.length} sum=${blocks.fold<int>(0, (s, b) => s + b.durationMinutes)} '
-            'detail=${blocks.map((b) => "${b.label}=${b.durationMinutes}(${b.type})").join(", ")}');
       }
 
       final totalMinutes = blocks.fold<int>(0, (sum, b) => sum + b.durationMinutes);
@@ -520,8 +437,6 @@ class AiPlanStreamNotifier extends StateNotifier<AiPlanStreamState> {
   /// Apply refine actions to the existing plan, then rebalance.
   AiPlanningOutput _applyRefineActions(String actionsJson, int targetTotal) {
     final existingBlocks = state.result?.blocks ?? [];
-    // ignore: avoid_print
-    print('[REFINE] existingBlocks=${existingBlocks.length} targetTotal=$targetTotal');
     if (existingBlocks.isEmpty) return AiPlanningOutput.empty();
     if (targetTotal <= 0) targetTotal = existingBlocks.fold<int>(0, (s, b) => s + b.durationMinutes);
 
@@ -585,8 +500,6 @@ class AiPlanStreamNotifier extends StateNotifier<AiPlanStreamState> {
       blocks = _validateBlocks(blocks, targetTotal);
 
       final sum = blocks.fold<int>(0, (s, b) => s + b.durationMinutes);
-      // ignore: avoid_print
-      print('[REFINE] actions=$actions → blocks=${blocks.length} sum=$sum target=$targetTotal');
 
       return AiPlanningOutput(
         blocks: blocks,
@@ -932,8 +845,6 @@ class AiPlanStreamNotifier extends StateNotifier<AiPlanStreamState> {
     if (digitHalfMatch != null) {
       final base = double.tryParse(digitHalfMatch.group(1) ?? '') ?? 0;
       final result = (base * 60 + 30).round();
-      // ignore: avoid_print
-      print('[PARSE] "$input" → $result min (X个半小时)');
       return result;
     }
     // "2小时30分钟" → 2*60 + 30 = 150
@@ -942,14 +853,10 @@ class AiPlanStreamNotifier extends StateNotifier<AiPlanStreamState> {
       final hours = double.tryParse(hourMinMatch.group(1) ?? '') ?? 0;
       final mins = int.tryParse(hourMinMatch.group(2) ?? '') ?? 0;
       final result = (hours * 60 + mins).round();
-      // ignore: avoid_print
-      print('[PARSE] "$input" → $result min (X小时Y分钟)');
       return result;
     }
     // "半小时" standalone → 30
     if (RegExp(r'半\s*(?:个)?\s*(?:小时|时)').hasMatch(normalized)) {
-      // ignore: avoid_print
-      print('[PARSE] "$input" → 30 min (半小时)');
       return 30;
     }
     // "3小时" / "1.5小时" / "4个小时"
@@ -957,8 +864,6 @@ class AiPlanStreamNotifier extends StateNotifier<AiPlanStreamState> {
     if (hourMatch != null) {
       final hours = double.tryParse(hourMatch.group(1) ?? '') ?? 0;
       final result = (hours * 60).round();
-      // ignore: avoid_print
-      print('[PARSE] "$input" → $result min (小时)');
       return result;
     }
     // "3.5h" or "4h"
@@ -966,38 +871,29 @@ class AiPlanStreamNotifier extends StateNotifier<AiPlanStreamState> {
     if (hMatch != null) {
       final hours = double.tryParse(hMatch.group(1) ?? '') ?? 0;
       final result = (hours * 60).round();
-      // ignore: avoid_print
-      print('[PARSE] "$input" → $result min (h)');
       return result;
     }
     // "90分钟" or "90min"
     final minMatch = RegExp(r'(\d+)\s*(?:分钟|min)', caseSensitive: false).firstMatch(normalized);
     if (minMatch != null) {
       final result = int.tryParse(minMatch.group(1) ?? '');
-      // ignore: avoid_print
-      print('[PARSE] "$input" → $result min (分钟)');
       return result;
     }
-    // ignore: avoid_print
-    print('[PARSE] "$input" → null (no time)');
     return null;
   }
 
   String _formatError(Object error) {
-    final msg = error.toString();
-    if (msg.contains('SocketException') || msg.contains('Connection refused')) {
-      return 'Cannot reach the AI service. Check your internet connection.';
+    final loc = _ref.read(appLocalizationsProvider);
+    if (error is FormatException) return loc.aiBadResponse;
+    if (error is TimeoutException) return loc.aiNetworkError;
+    if (error is AiRequestException) {
+      return switch (error.status) {
+        401 || 403 => loc.aiBadKey,
+        null => loc.aiNetworkError,
+        final code => '${loc.aiHttpError} (HTTP $code)',
+      };
     }
-    if (msg.contains('401') || msg.contains('403')) {
-      return 'Invalid API key. Update your DeepSeek API key in Settings.';
-    }
-    if (msg.contains('429')) {
-      return 'Rate limited. Please wait a moment and try again.';
-    }
-    if (msg.contains('timeout') || msg.contains('TimeoutException')) {
-      return 'The AI took too long to respond. Please try again.';
-    }
-    return 'Something went wrong. Please try again.';
+    return loc.somethingWentWrong;
   }
 
   @override
