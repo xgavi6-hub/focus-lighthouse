@@ -18,7 +18,7 @@ class AiPlanCodec {
     bool explicitTotalOnly = false,
   }) {
     final total = RegExp(
-      r'(?:总(?:共|计|时长|时间)?|一共|合计|整体|全部|total(?: focus)?(?: time)?|overall|available)\s*[:：]?\s*',
+      r'(?:总(?:共|计|时长|时间)|总(?=\s*[:：]?\s*[\d零〇一二两三四五六七八九十百半])|一共|合计|整体用时|全部用时|\b(?:total(?: focus)?(?: time)?|overall|available)\b)\s*[:：]?\s*',
       caseSensitive: false,
     ).firstMatch(input);
     if (explicitTotalOnly && total == null) return null;
@@ -32,10 +32,13 @@ class AiPlanCodec {
 
     const n = r'(?:\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百]+)';
     const hours = r'(?:小时|hours?|hrs?|h(?![a-z]))';
-    const mins = r'(?:分钟|分|min(?:utes?)?(?![a-z]))';
+    // A bare 分 can be a score (e.g. 目标90分); it is unambiguous after
+    // hours, but is not in itself evidence of a time budget inside prose.
+    const mins = r'(?:分钟|mins?(?![a-z])|minutes?(?![a-z]))';
+    const compoundMins = '(?:$mins|分)';
     final matches = RegExp(
       '(?<h>$n)\\s*(?:个)?\\s*(?<prehalf>半)?\\s*$hours'
-      '(?:\\s*(?<posthalf>半)|\\s*(?<m>$n)\\s*$mins)?'
+      '(?:\\s*(?<posthalf>半)|\\s*(?<m>$n)\\s*$compoundMins)?'
       '|(?<half>半)\\s*(?:个)?\\s*$hours'
       '|(?<onlym>$n)\\s*$mins',
       caseSensitive: false,

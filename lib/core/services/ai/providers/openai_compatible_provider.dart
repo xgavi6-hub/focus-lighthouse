@@ -196,7 +196,14 @@ class OpenAiCompatibleProvider implements AiService {
 
   String _extractContent(String raw) {
     final decoded = jsonDecode(raw);
-    final content = decoded['choices'][0]['message']['content'];
+    final choice = decoded['choices'][0];
+    // A length-limited answer can look like complete, valid JSON. Treat a
+    // provider-declared partial/filtered response as incomplete in both modes.
+    final finish = choice['finish_reason'];
+    if (finish != null && finish != 'stop') {
+      throw const FormatException('Incomplete Chat Completions response.');
+    }
+    final content = choice['message']['content'];
     if (content is String && content.trim().isNotEmpty) return content;
     throw const FormatException('Expected a Chat Completions response.');
   }
@@ -213,7 +220,16 @@ class OpenAiCompatibleProvider implements AiService {
       provider: _config.providerName,
       chunks: controller.stream,
     );
+    // Some endpoints send SSE heartbeat comments forever without returning
+    // any content. A socket idle timeout alone will never expire in that case.
+    final deadline = Timer(requestTimeout, () {
+      if (controller.isClosed) return;
+      _abort(abort);
+      controller.addError(TimeoutException('AI request timed out'));
+      unawaited(controller.close());
+    });
     response.onCancel = () {
+      deadline.cancel();
       _abort(abort);
       unawaited(controller.close());
     };
@@ -224,7 +240,7 @@ class OpenAiCompatibleProvider implements AiService {
         systemMessage: systemMessage,
         abort: abort,
         controller: controller,
-      ),
+      ).whenComplete(deadline.cancel),
     );
     return response;
   }
@@ -302,9 +318,7 @@ class OpenAiCompatibleProvider implements AiService {
           if (text is String) addDelta(text);
           // Role, reasoning-only and usage events do not contain plan text.
           final finish = choice['finish_reason'];
-          if (finish == 'length' ||
-              finish == 'content_filter' ||
-              finish == 'tool_calls') {
+          if (finish != null && finish != 'stop') {
             throw const FormatException('Incomplete Chat Completions stream.');
           }
           if (finish == 'stop') finished = true;
