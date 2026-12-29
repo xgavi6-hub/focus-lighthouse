@@ -131,30 +131,30 @@ class BehaviorSignals {
   final String? peakProductivityWindow;
 
   /// 0–1 score: higher = more procrastination patterns detected.
-  final double procrastinationScore;
+  final double? procrastinationScore;
 
   /// 0–1 score: higher = higher burnout risk.
-  final double burnoutRisk;
+  final double? burnoutRisk;
 
-  /// Number of abandoned or incomplete sessions in the period.
-  final int interruptionCount;
+  /// Observed interruption count, or null when not recorded.
+  final int? interruptionCount;
 
   /// Average minutes of sustained focus (completed sessions only).
   final double focusEnduranceMinutes;
 
   /// "low", "medium", or "high" based on pending task count.
-  final String taskOverloadSeverity;
+  final String? taskOverloadSeverity;
 
   /// Human-readable pattern observations grounded in data.
   final List<String> detectedPatterns;
 
   const BehaviorSignals({
     this.peakProductivityWindow,
-    this.procrastinationScore = 0,
-    this.burnoutRisk = 0,
-    this.interruptionCount = 0,
+    this.procrastinationScore,
+    this.burnoutRisk,
+    this.interruptionCount,
     this.focusEnduranceMinutes = 0,
-    this.taskOverloadSeverity = 'low',
+    this.taskOverloadSeverity,
     this.detectedPatterns = const [],
   });
 

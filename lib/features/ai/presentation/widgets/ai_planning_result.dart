@@ -78,7 +78,7 @@ class AiPlanningResult extends ConsumerWidget {
 
         // Timeline blocks
         ...List.generate(blocks.length, (i) {
-          final isBreak = blocks[i].label.toLowerCase().contains('break');
+          final isBreak = blocks[i].type == 'break';
           final isLast = i == blocks.length - 1;
           return _TimelineBlockTile(
             block: blocks[i],
@@ -324,6 +324,16 @@ class _TimelineBlockTile extends StatelessWidget {
                           ],
                         ],
                       ),
+
+                      if (!isBreak && block.breakMinutes > 0) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          '${loc.breakLabel}: ${block.breakMinutes} ${loc.minAbbr}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.tertiary,
+                          ),
+                        ),
+                      ],
 
                       // Rationale
                       if (block.rationale.isNotEmpty) ...[
