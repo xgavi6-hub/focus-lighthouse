@@ -2,7 +2,6 @@ package com.example.focus_lighthouse
 
 import android.app.Activity
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
@@ -135,22 +134,35 @@ class FortressPlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
                 result.success(null)
             }
 
+            "isUsageAccessGranted" -> {
+                result.success(activity?.let { AllowedAppCatalog.usageAccessGranted(it) } ?: false)
+            }
+
+            "requestUsageAccess" -> {
+                val act = activity ?: run {
+                    result.error("NO_ACTIVITY", "Activity not attached", null)
+                    return
+                }
+                try {
+                    act.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                    result.success(null)
+                } catch (_: Exception) {
+                    result.error("USAGE_SETTINGS", "Could not open usage access settings", null)
+                }
+            }
+
             "getInstalledApps" -> {
                 val act = activity ?: run {
                     result.error("NO_ACTIVITY", "Activity not attached", null)
                     return
                 }
-                val pm = act.packageManager
-                val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
-                val launcherApps = apps.filter { appInfo ->
-                    pm.getLaunchIntentForPackage(appInfo.packageName) != null
-                }.map { appInfo ->
-                    mapOf(
-                        "packageName" to appInfo.packageName,
-                        "appName" to (pm.getApplicationLabel(appInfo).toString())
-                    )
+                try {
+                    result.success(AllowedAppCatalog.list(act).map {
+                        mapOf("packageName" to it.packageName, "appName" to it.appName)
+                    })
+                } catch (_: Exception) {
+                    result.error("APP_LIST", "Could not list installed applications", null)
                 }
-                result.success(launcherApps)
             }
 
             "startFortress", "startBackgroundTimer" -> {
