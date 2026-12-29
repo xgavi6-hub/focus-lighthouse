@@ -5,8 +5,10 @@ import 'package:focus_lighthouse/core/localization/app_localizations.dart';
 import 'package:focus_lighthouse/features/stats/domain/entities/stats_entity.dart';
 import 'package:focus_lighthouse/features/stats/presentation/providers/stats_provider.dart';
 import 'package:focus_lighthouse/features/stats/presentation/widgets/daily_focus_heatmap.dart';
+import 'package:focus_lighthouse/features/stats/presentation/widgets/daily_focus_goal_card.dart';
 import 'package:focus_lighthouse/features/stats/presentation/widgets/focus_trend_chart.dart';
 import 'package:focus_lighthouse/features/stats/presentation/widgets/weekly_summary.dart';
+import 'package:focus_lighthouse/features/stats/presentation/widgets/weekly_focus_report_card.dart';
 import 'package:focus_lighthouse/shared/widgets/app_background.dart';
 import 'package:focus_lighthouse/shared/widgets/app_error_widget.dart';
 import 'package:focus_lighthouse/shared/widgets/app_loading_widget.dart';
@@ -55,6 +57,10 @@ class StatsPage extends ConsumerWidget {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                if (stats.weeklyReport case final report?) ...[
+                  DailyFocusGoalCard(report: report, loc: loc),
+                  const SizedBox(height: 24),
+                ],
                 _TimeOverviewSection(
                   stats: stats,
                   todayLabel: loc.today,
@@ -71,6 +77,10 @@ class StatsPage extends ConsumerWidget {
                   loc: loc,
                 ),
                 const SizedBox(height: 24),
+                if (stats.weeklyReport case final report?) ...[
+                  WeeklyFocusReportCard(report: report, loc: loc),
+                  const SizedBox(height: 24),
+                ],
                 DailyFocusHeatmap(
                   hourlyDistribution: stats.hourlyDistribution,
                   loc: loc,
