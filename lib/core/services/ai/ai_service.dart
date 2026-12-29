@@ -1,3 +1,4 @@
+import 'package:focus_lighthouse/core/domain/entities/focus_interruption.dart';
 import 'package:focus_lighthouse/core/domain/entities/ai_insight.dart';
 import 'package:focus_lighthouse/core/domain/entities/ai_planning_input.dart';
 import 'package:focus_lighthouse/core/domain/entities/ai_planning_output.dart';
@@ -65,11 +66,15 @@ class AiAnalysisInput {
   /// Language hint for AI responses (e.g. 'en', 'zh').
   final String? language;
 
+  /// Voluntary partial sample on this device only; null is unknown.
+  final FocusInterruptionSummary? interruptionSummary;
+
   const AiAnalysisInput({
     required this.recentSessions,
     required this.rangeStart,
     required this.rangeEnd,
     this.language,
+    this.interruptionSummary,
   });
 
   // Cancelled attempts are removed from local history. Completed sessions
@@ -110,6 +115,9 @@ class AiInsightsInput {
   /// Language hint for AI responses (e.g. 'en', 'zh').
   final String? language;
 
+  /// Voluntary partial sample on this device only; null is unknown.
+  final FocusInterruptionSummary? interruptionSummary;
+
   const AiInsightsInput({
     required this.recentSessions,
     required this.totalCompletedSessions,
@@ -118,6 +126,7 @@ class AiInsightsInput {
     required this.rangeStart,
     required this.rangeEnd,
     this.language,
+    this.interruptionSummary,
   });
 }
 

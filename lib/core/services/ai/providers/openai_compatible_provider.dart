@@ -287,8 +287,7 @@ class OpenAiCompatibleProvider implements AiService {
           procrastinationScore:
               (signalsJson['procrastination_score'] as num?)?.toDouble() ?? 0,
           burnoutRisk: (signalsJson['burnout_risk'] as num?)?.toDouble() ?? 0,
-          interruptionCount:
-              (signalsJson['interruption_count'] as num?)?.toInt() ?? 0,
+          interruptionCount: input.interruptionSummary?.recordedCount ?? 0,
           focusEnduranceMinutes:
               (signalsJson['focus_endurance_minutes'] as num?)?.toDouble() ?? 0,
           taskOverloadSeverity:

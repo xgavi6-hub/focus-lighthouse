@@ -14,6 +14,8 @@ import 'package:focus_lighthouse/features/task/presentation/providers/group_flow
 import 'package:focus_lighthouse/features/task/presentation/providers/group_run_checkpoint.dart';
 import 'package:focus_lighthouse/features/task/presentation/providers/task_provider.dart';
 import 'package:focus_lighthouse/core/storage/account_preferences.dart';
+import 'package:focus_lighthouse/core/domain/entities/focus_interruption.dart';
+import 'package:focus_lighthouse/core/storage/focus_interruption_history.dart';
 import 'package:focus_lighthouse/core/services/haptic_service.dart';
 import 'package:focus_lighthouse/core/services/windows_notification_service.dart';
 import 'package:focus_lighthouse/core/services/notification_id.dart';
@@ -590,6 +592,37 @@ class FocusNotifier extends AsyncNotifier<FocusSessionEntity> {
     unawaited(bestEffort('End focus lock', () => manager.endSession(reason)));
   }
 
+  FocusInterruption? _captureInterruption(
+    FocusSessionEntity current,
+    SessionEndReason? reason,
+  ) {
+    if (!current.isFocusSession || !current.isActive ||
+        (reason != null && reason != SessionEndReason.userStopped &&
+            reason != SessionEndReason.passwordExit &&
+            reason != SessionEndReason.remote)) {
+      return null;
+    }
+    final planned = current.durationMinutes * 60;
+    final endedAt = clock.now();
+    var remaining = current.remainingSeconds.clamp(0, planned);
+    if (current.timerStatus == TimerStatus.running) {
+      // A UI tick can be stale after backgrounding or a slow callback. The
+      // current running deadline excludes pauses; paused sessions must not
+      // accumulate wall time while not focused.
+      final deadline = _deadline;
+      if (deadline != null) {
+        final micros = deadline.difference(endedAt).inMicroseconds;
+        final seconds = ((micros + Duration.microsecondsPerSecond - 1) ~/
+            Duration.microsecondsPerSecond).clamp(0, planned);
+        remaining = min(remaining, seconds);
+      }
+    }
+    // An already expired timer is not evidence of an early interruption.
+    if (remaining <= 0) return null;
+    return FocusInterruption(sessionId: current.id, endedAt: endedAt,
+      plannedSeconds: planned, activeSeconds: planned - remaining);
+  }
+
   Future<void> resetSession({SessionEndReason? reason}) async {
     final current = state.asData?.value;
     if (!_account.active ||
@@ -598,6 +631,8 @@ class FocusNotifier extends AsyncNotifier<FocusSessionEntity> {
         current.timerStatus == TimerStatus.idle) {
       return;
     }
+    // Sample before reset clears the deadline and before cancelling the group.
+    final interruption = _captureInterruption(current, reason);
     final flow = ref.read(groupFlowProvider);
     if (flow.phase == FlowState.focus &&
         flow.currentTask?.id == current.taskId) {
@@ -620,6 +655,12 @@ class FocusNotifier extends AsyncNotifier<FocusSessionEntity> {
                 ? SessionEndReason.completed
                 : SessionEndReason.userStopped),
       );
+    }
+    // Recording is optional and local. Never make a password exit, stop or
+    // lock release wait for a reflection reason or history storage.
+    if (interruption != null) {
+      unawaited(ref.read(focusInterruptionHistoryProvider.notifier)
+          .record(interruption).then((_) {}));
     }
     if (current.isActive) {
       final version = _version;

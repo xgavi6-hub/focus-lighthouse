@@ -1,3 +1,4 @@
+import 'package:focus_lighthouse/core/domain/entities/focus_interruption.dart';
 import 'package:focus_lighthouse/core/domain/entities/ai_planning_input.dart';
 import 'package:focus_lighthouse/core/services/ai/ai_service.dart';
 
@@ -122,6 +123,18 @@ class PromptBuilder {
         '${_langInstruction(input.language)}';
   }
 
+  /// The app cannot observe why an interruption happened. These records are
+  /// local, optional and incomplete, so never extrapolate a success rate.
+  String _interruptionEvidence(FocusInterruptionSummary? summary) {
+    if (summary == null) {
+      return 'Interruption history: unknown. Do not infer counts or reasons from completed sessions.\n';
+    }
+    return 'Optional local-device interruption records: ${summary.recordedCount} recorded attempts, '
+        '${summary.activeSeconds} active seconds before the stops (excludes pauses and earned focus totals). '
+        'This is a partial, voluntary sample only. Do not infer a completion rate, causes, '
+        'unrecorded history, or other-device counts. Cite these as recorded counts only.\n';
+  }
+
   // -- Analysis prompt --
 
   String buildAnalysisPrompt(AiAnalysisInput input) {
@@ -140,17 +153,18 @@ class PromptBuilder {
         '- Total focus time: ${input.totalMinutes} minutes\n'
         '- Average completed session: $avgMin minutes\n'
         'Only completed sessions were retained. Do not infer a success rate, '
-        'cancellations or interruptions from this history.\n\n'
+        'cancellations or interruptions from this history.\n'
+        '${_interruptionEvidence(input.interruptionSummary)}\n'
         'SESSION DETAILS:\n'
         '${_formatSessionDetails(sessions)}\n\n'
-        'DETECT: peak hours, procrastination, burnout risk, interruption, focus endurance, task overload.\n'
+        'DETECT: peak hours, focus endurance, and evidence-based patterns. Report only explicitly recorded interruptions; do not assign a cause.\n'
         'Every finding MUST reference specific numbers. If data insufficient, state directly.\n\n'
         'CRITICAL: Output ONLY a single JSON object. No markdown.\n\n'
         'Output format:\n'
         '{"type":"analysis","productivity_score":75,"peak_hours":[9,10,15],'
         '"recommended_duration_minutes":25,"trend_direction":"improving",'
         '"behavior_signals":{"peak_productivity_window":"morning","procrastination_score":0.3,'
-        '"burnout_risk":0.2,"interruption_count":4,"focus_endurance_minutes":28.5,'
+        '"burnout_risk":0.2,"focus_endurance_minutes":28.5,'
         '"task_overload_severity":"medium","detected_patterns":["..."]},'
         '"summary":"Data-grounded analysis citing specific numbers"}'
         '${_langInstruction(input.language)}';
@@ -179,6 +193,7 @@ class PromptBuilder {
         '- Best streak: ${input.bestStreak} days\n'
         '- Completed in the selected period: $completedCount\n'
         'Only completed sessions were retained. Do not infer a success rate or cancellations.\n'
+        '${_interruptionEvidence(input.interruptionSummary)}'
         '- Average completed session: $avgCompletedDuration min\n'
         '- Period: ${input.rangeStart.toIso8601String().substring(0, 10)} to ${input.rangeEnd.toIso8601String().substring(0, 10)}\n\n'
         'SESSION HISTORY:\n${_formatSessionDetails(sessions)}\n\n'
