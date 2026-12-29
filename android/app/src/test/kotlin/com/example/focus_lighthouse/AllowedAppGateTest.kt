@@ -47,6 +47,17 @@ class AllowedAppGateTest {
         assertTrue(g.revoked)
     }
 
+    @Test fun delayedBatchDoesNotRenewExpiredReturnWindow() {
+        val g = gate()
+        g.observe(AllowedAppGate.Signal.RESUMED, selected, 100_100, 10_200)
+        // Both events arrive together after a slow system query, but the
+        // app really spent three seconds away. No new launch was granted.
+        g.observe(AllowedAppGate.Signal.PAUSED, selected, 100_300, 14_000)
+        g.observe(AllowedAppGate.Signal.RESUMED, selected, 103_300, 14_000)
+        assertTrue(g.revoked)
+        assertFalse(g.foreground)
+    }
+
     @Test fun screenOffAndManualReturnRevoke() {
         val g = gate()
         g.observe(AllowedAppGate.Signal.RESUMED, selected, 100_100, 10_200)

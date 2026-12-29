@@ -1,9 +1,13 @@
 package com.example.focus_lighthouse
 
 import android.app.AppOpsManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
+import android.os.Build
 import android.os.Process
 import android.provider.Settings
 
@@ -12,25 +16,45 @@ import android.provider.Settings
 internal object AllowedAppCatalog {
     data class App(val packageName: String, val appName: String)
 
+    private fun launcherIntent() =
+        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+
     @Suppress("DEPRECATION")
-    fun list(context: Context): List<App> {
+    private fun candidates(context: Context, pkg: String? = null): List<ResolveInfo> {
         val pm = context.packageManager
-        val home = pm.queryIntentActivities(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0,
-        ).map { it.activityInfo.packageName }.toSet()
-        val settings = pm.resolveActivity(
-            Intent(Settings.ACTION_SETTINGS), PackageManager.MATCH_DEFAULT_ONLY,
-        )?.activityInfo?.packageName
-        val excluded = home + listOfNotNull(
-            context.packageName, settings, "com.android.settings", "com.android.systemui",
-        )
-        return pm.queryIntentActivities(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0,
-        ).mapNotNull { info ->
-            val pkg = info.activityInfo.packageName
-            if (pkg in excluded || pm.getLaunchIntentForPackage(pkg) == null) null
-            else App(pkg, info.loadLabel(pm).toString().ifBlank { pkg })
-        }.distinctBy { it.packageName }.sortedBy { it.appName.lowercase() }
+        val excluded = mutableSetOf(context.packageName, "com.android.settings", "com.android.systemui")
+        for (role in listOf(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+            Intent(Settings.ACTION_SETTINGS),
+        )) {
+            // Resolve all handlers, not just the current default/resolver.
+            pm.queryIntentActivities(role, 0).forEach { excluded.add(it.activityInfo.packageName) }
+        }
+        return pm.queryIntentActivities(launcherIntent().setPackage(pkg), 0).filter {
+            val activity = it.activityInfo
+            val app = activity.applicationInfo
+            activity.packageName !in excluded && activity.exported && activity.enabled && app.enabled &&
+                (Build.VERSION.SDK_INT < Build.VERSION_CODES.N ||
+                    app.flags and ApplicationInfo.FLAG_SUSPENDED == 0) &&
+                (activity.permission == null ||
+                    pm.checkPermission(activity.permission, context.packageName) == PackageManager.PERMISSION_GRANTED)
+        }
+    }
+
+    fun list(context: Context): List<App> = candidates(context)
+        .distinctBy { it.activityInfo.packageName }.map {
+            val pkg = it.activityInfo.packageName
+            App(pkg, it.loadLabel(context.packageManager).toString().ifBlank { pkg })
+        }.sortedBy { it.appName.lowercase() }
+
+    /** Resolve the same class of activity the picker advertised. In particular,
+     * getLaunchIntentForPackage can choose a different CATEGORY_INFO activity.
+     * No full app/label enumeration is necessary on this sensitive click path. */
+    fun launchIntent(context: Context, pkg: String): Intent? {
+        val activity = candidates(context, pkg).firstOrNull()?.activityInfo ?: return null
+        if (activity.packageName != pkg) return null
+        return launcherIntent().setComponent(ComponentName(pkg, activity.name))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
     }
 
     @Suppress("DEPRECATION")

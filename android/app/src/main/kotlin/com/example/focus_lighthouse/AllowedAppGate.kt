@@ -39,7 +39,11 @@ internal class AllowedAppGate(
                 foreground = false
                 // An in-app activity transition can pause and resume in
                 // separate event batches. Cover the screen until reconfirmed.
-                resumeDeadline = elapsedMillis + 1_000L
+                // Use when Android observed the pause, not when a delayed
+                // query happens to deliver the batch. A backlog must not
+                // manufacture another second in which the app can return.
+                val pauseElapsed = launchElapsedMillis + (timeMillis - launchedAtMillis)
+                resumeDeadline = minOf(elapsedMillis, pauseElapsed) + 1_000L
             }
         }
     }
