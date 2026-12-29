@@ -12,6 +12,7 @@ import 'package:focus_lighthouse/core/services/ai/ai_service_provider.dart';
 import 'package:focus_lighthouse/core/services/ai/ai_streaming_response.dart';
 import 'package:focus_lighthouse/core/services/ai/providers/openai_compatible_provider.dart';
 import 'package:focus_lighthouse/core/storage/isar_provider.dart';
+import 'package:focus_lighthouse/core/storage/focus_interruption_history.dart';
 import 'package:focus_lighthouse/features/ai/data/datasource/ai_data_access.dart';
 import 'package:focus_lighthouse/features/ai/data/repository_impl/ai_repository_impl.dart';
 import 'package:focus_lighthouse/features/ai/domain/entities/ai_plan_state.dart';
@@ -113,13 +114,17 @@ final aiAnalysisProvider = FutureProvider.autoDispose<AiAnalysisResult>((ref) {
   final userId = ref.watch(currentUserIdProvider);
   final useCase = ref.watch(analyzeFocusUseCaseProvider);
   final now = DateTime.now();
+  final start = now.subtract(const Duration(days: 14));
+  final interruptionSummary = ref.read(focusInterruptionHistoryProvider)
+      .aiSummary(from: start, until: now);
   final appLang = ref.read(appLocalizationsProvider);
   final lang = appLang.language == AppLanguage.chinese ? 'zh' : 'en';
   return useCase(
     userId: userId,
-    rangeStart: now.subtract(const Duration(days: 14)),
+    rangeStart: start,
     rangeEnd: now,
     language: lang,
+    interruptionSummary: interruptionSummary,
   );
 });
 
@@ -128,13 +133,17 @@ final aiInsightsProvider = FutureProvider.autoDispose<List<AiInsight>>((ref) {
   final userId = ref.watch(currentUserIdProvider);
   final useCase = ref.watch(generateInsightsUseCaseProvider);
   final now = DateTime.now();
+  final start = now.subtract(const Duration(days: 14));
+  final interruptionSummary = ref.read(focusInterruptionHistoryProvider)
+      .aiSummary(from: start, until: now);
   final appLang = ref.read(appLocalizationsProvider);
   final lang = appLang.language == AppLanguage.chinese ? 'zh' : 'en';
   return useCase(
     userId: userId,
-    rangeStart: now.subtract(const Duration(days: 14)),
+    rangeStart: start,
     rangeEnd: now,
     language: lang,
+    interruptionSummary: interruptionSummary,
   );
 });
 

@@ -1,3 +1,4 @@
+import 'package:focus_lighthouse/core/domain/entities/focus_interruption.dart';
 import 'package:focus_lighthouse/core/domain/entities/ai_insight.dart';
 import 'package:focus_lighthouse/core/services/ai/ai_service.dart';
 import 'package:focus_lighthouse/features/ai/domain/repository/ai_repository.dart';
@@ -16,6 +17,7 @@ class GenerateInsightsUseCase {
     required DateTime rangeStart,
     required DateTime rangeEnd,
     String? language,
+    FocusInterruptionSummary? interruptionSummary,
   }) async {
     final sessions = await _repository.getSessionSummaries(
       userId: userId,
@@ -35,6 +37,7 @@ class GenerateInsightsUseCase {
       rangeStart: rangeStart,
       rangeEnd: rangeEnd,
       language: language,
+      interruptionSummary: interruptionSummary,
     );
 
     return _repository.generateInsights(input);

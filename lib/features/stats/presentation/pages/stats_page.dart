@@ -7,6 +7,7 @@ import 'package:focus_lighthouse/features/stats/presentation/providers/stats_pro
 import 'package:focus_lighthouse/features/stats/presentation/widgets/daily_focus_heatmap.dart';
 import 'package:focus_lighthouse/features/stats/presentation/widgets/focus_trend_chart.dart';
 import 'package:focus_lighthouse/features/stats/presentation/widgets/weekly_summary.dart';
+import 'package:focus_lighthouse/features/stats/presentation/widgets/focus_interruption_card.dart';
 import 'package:focus_lighthouse/shared/widgets/app_background.dart';
 import 'package:focus_lighthouse/shared/widgets/app_error_widget.dart';
 import 'package:focus_lighthouse/shared/widgets/app_loading_widget.dart';
@@ -75,6 +76,8 @@ class StatsPage extends ConsumerWidget {
                   hourlyDistribution: stats.hourlyDistribution,
                   loc: loc,
                 ),
+                const SizedBox(height: 24),
+                const FocusInterruptionCard(),
                 const SizedBox(height: 32),
               ],
             ),

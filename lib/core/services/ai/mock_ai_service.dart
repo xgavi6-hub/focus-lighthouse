@@ -29,8 +29,13 @@ class MockAiService implements AiService {
 
     if (input.mode == PlanMode.refine) {
       final previous = AiPlanCodec.parse(input.currentPlan ?? '');
-      return [AiPlanCodec.refine(previous, _mockRefineActions(input),
-          targetMinutes: input.targetMinutes)];
+      return [
+        AiPlanCodec.refine(
+          previous,
+          _mockRefineActions(input),
+          targetMinutes: input.targetMinutes,
+        ),
+      ];
     }
 
     // Parse user input into tasks if provided, even when pendingTasks is empty.
@@ -46,14 +51,14 @@ class MockAiService implements AiService {
     }
 
     // Compute typical completed session duration
-    final completedSessions =
-        input.recentSessions.where((s) => s.completed).toList();
+    final completedSessions = input.recentSessions
+        .where((s) => s.completed)
+        .toList();
     final typicalDuration = completedSessions.isNotEmpty
-        ? (completedSessions
-                    .fold<int>(0, (sum, s) => sum + s.durationMinutes) /
-                completedSessions.length)
-            .round()
-            .clamp(15, 60)
+        ? (completedSessions.fold<int>(0, (sum, s) => sum + s.durationMinutes) /
+                  completedSessions.length)
+              .round()
+              .clamp(15, 60)
         : input.preferredDurationMinutes;
 
     // Sort: high priority first, then older tasks get a boost (deadline pressure)
@@ -73,9 +78,14 @@ class MockAiService implements AiService {
     final blocks = <PlannedBlock>[];
     // Without a target, estimate from actual work. A rest never consumes the
     // focus budget, nor does it become an independent task in the plan.
-    final estimated = sorted.fold<int>(0, (sum, task) =>
-        sum + (task.estimatedDurationMinutes ?? typicalDuration).clamp(1, 180));
-    final budget = input.targetMinutes ?? estimated.clamp(1, AiPlanCodec.maxPlanMinutes);
+    final estimated = sorted.fold<int>(
+      0,
+      (sum, task) =>
+          sum +
+          (task.estimatedDurationMinutes ?? typicalDuration).clamp(1, 180),
+    );
+    final budget =
+        input.targetMinutes ?? estimated.clamp(1, AiPlanCodec.maxPlanMinutes);
     if (budget <= 0 || budget > AiPlanCodec.maxPlanMinutes) {
       throw const FormatException('Invalid focus budget.');
     }
@@ -87,18 +97,30 @@ class MockAiService implements AiService {
       final task = sorted[i];
       final planned = i == sorted.length - 1
           ? remaining
-          : min(remaining, (task.estimatedDurationMinutes ?? typicalDuration).clamp(1, 180));
+          : min(
+              remaining,
+              (task.estimatedDurationMinutes ?? typicalDuration).clamp(1, 180),
+            );
       var taskRemaining = planned;
       var part = 1;
       while (taskRemaining > 0) {
         final focus = min(taskRemaining, maxBlock);
-        blocks.add(PlannedBlock(
-          label: planned <= maxBlock ? task.title : '${task.title} (part $part)',
-          durationMinutes: focus,
-          breakMinutes: task.priority >= 2 && focus >= 25 ? 10 : 5,
-          taskId: task.id,
-          rationale: _coachingRationale(task, isMorning, isAfternoon, part > 1),
-        ));
+        blocks.add(
+          PlannedBlock(
+            label: planned <= maxBlock
+                ? task.title
+                : '${task.title} (part $part)',
+            durationMinutes: focus,
+            breakMinutes: task.priority >= 2 && focus >= 25 ? 10 : 5,
+            taskId: task.id,
+            rationale: _coachingRationale(
+              task,
+              isMorning,
+              isAfternoon,
+              part > 1,
+            ),
+          ),
+        );
         taskRemaining -= focus;
         remaining -= focus;
         part++;
@@ -123,8 +145,10 @@ class MockAiService implements AiService {
         ? _buildRecommendation(sorted.first, typicalDuration, isMorning)
         : 'Add a few tasks and I\'ll build you a personalized plan.';
 
-    final totalMinutes =
-        blocks.fold<int>(0, (sum, b) => sum + b.durationMinutes);
+    final totalMinutes = blocks.fold<int>(
+      0,
+      (sum, b) => sum + b.durationMinutes,
+    );
 
     return [
       AiPlanningOutput(
@@ -159,7 +183,9 @@ class MockAiService implements AiService {
       }
     }
     if (request.contains('even') || request.contains('均匀')) {
-      return jsonEncode([{'action': 'redistribute', 'strategy': 'even'}]);
+      return jsonEncode([
+        {'action': 'redistribute', 'strategy': 'even'},
+      ]);
     }
     throw const FormatException('Refinement not supported by offline mock.');
   }
@@ -176,9 +202,12 @@ class MockAiService implements AiService {
     // Split on multiple delimiters: newlines, commas followed by space,
     // "then", "after that", bullet points.
     final segments = input
-        .split(RegExp(
+        .split(
+          RegExp(
             r'(?:\n+|,\s*(?=[A-Z])|\bthen\b|\bafter that\b|\band then\b|\bnext\b|\b之后\b|\b然后\b|\bfollowed by\b|[-•]\s*)',
-            caseSensitive: false))
+            caseSensitive: false,
+          ),
+        )
         .map((s) => s.trim())
         .where((s) => s.isNotEmpty)
         .toList();
@@ -189,8 +218,14 @@ class MockAiService implements AiService {
       // Extract duration hints like "(~30 min)", "about 25 minutes", "45min", "30分钟"
       int? durationMinutes;
       final durationPatterns = [
-        RegExp(r'[~≈约]?\s*(\d+)\s*(?:min|分钟|minutes?|m)\b', caseSensitive: false),
-        RegExp(r'\(~?\s*(\d+)\s*(?:min|分钟|minutes?)?\s*\)', caseSensitive: false),
+        RegExp(
+          r'[~≈约]?\s*(\d+)\s*(?:min|分钟|minutes?|m)\b',
+          caseSensitive: false,
+        ),
+        RegExp(
+          r'\(~?\s*(\d+)\s*(?:min|分钟|minutes?)?\s*\)',
+          caseSensitive: false,
+        ),
       ];
 
       for (final pattern in durationPatterns) {
@@ -203,29 +238,38 @@ class MockAiService implements AiService {
       }
 
       // Strip leading "and " or "& "
-      text = text.replaceFirst(RegExp(r'^(?:and|&)\s+', caseSensitive: false), '');
+      text = text.replaceFirst(
+        RegExp(r'^(?:and|&)\s+', caseSensitive: false),
+        '',
+      );
 
       if (text.isEmpty) continue;
 
       // Determine priority from language cues
       int priority = 0; // low by default
-      if (RegExp(r'\b(must|need to|urgent|important|关键|必须|重要|urgent|asap|deadline|due)\b',
-              caseSensitive: false)
-          .hasMatch(text)) {
+      if (RegExp(
+        r'\b(must|need to|urgent|important|关键|必须|重要|urgent|asap|deadline|due)\b',
+        caseSensitive: false,
+      ).hasMatch(text)) {
         priority = 2; // high
       } else if (i == 0) {
         priority = 2; // first task mentioned = high priority
-      } else if (RegExp(r'\b(should|最好|应该)\b', caseSensitive: false).hasMatch(text)) {
+      } else if (RegExp(
+        r'\b(should|最好|应该)\b',
+        caseSensitive: false,
+      ).hasMatch(text)) {
         priority = 1; // medium
       }
 
-      tasks.add(PlanningTask(
-        id: 'user_input_$i',
-        title: text,
-        priority: priority,
-        estimatedDurationMinutes: durationMinutes ?? 25,
-        createdAt: now,
-      ));
+      tasks.add(
+        PlanningTask(
+          id: 'user_input_$i',
+          title: text,
+          priority: priority,
+          estimatedDurationMinutes: durationMinutes ?? 25,
+          createdAt: now,
+        ),
+      );
     }
 
     return tasks;
@@ -281,7 +325,7 @@ class MockAiService implements AiService {
 
     final sessions = input.recentSessions;
     if (sessions.isEmpty) {
-      return const AiAnalysisResult(
+      return AiAnalysisResult(
         productivityScore: null,
         peakHours: [],
         completedCount: 0,
@@ -291,17 +335,22 @@ class MockAiService implements AiService {
             'I don\'t have enough data to analyze your focus patterns yet. Complete 3-5 focus sessions and I\'ll start to see your rhythms.',
         recommendedDurationMinutes: 25,
         trendDirection: 'stable',
+        behaviorSignals: input.observedBehaviorSignals,
       );
     }
 
     final completed = sessions.where((s) => s.completed).length;
     final abandoned = sessions.where((s) => !s.completed).length;
-    final completionRate =
-        sessions.isNotEmpty ? completed / sessions.length : 0.0;
-    final totalMinutes =
-        sessions.fold<int>(0, (sum, s) => sum + s.durationMinutes);
-    final avgMinutes =
-        sessions.isNotEmpty ? totalMinutes / sessions.length : 0.0;
+    final completionRate = sessions.isNotEmpty
+        ? completed / sessions.length
+        : 0.0;
+    final totalMinutes = sessions.fold<int>(
+      0,
+      (sum, s) => sum + s.durationMinutes,
+    );
+    final avgMinutes = sessions.isNotEmpty
+        ? totalMinutes / sessions.length
+        : 0.0;
 
     // ── Peak hours ──
     final hourCounts = <int, int>{};
@@ -325,6 +374,7 @@ class MockAiService implements AiService {
             : 'You completed $completed focus sessions totaling $totalMinutes minutes.',
         recommendedDurationMinutes: avgMinutes.round().clamp(15, 60),
         trendDirection: 'stable',
+        behaviorSignals: input.observedBehaviorSignals,
       );
     }
 
@@ -340,20 +390,22 @@ class MockAiService implements AiService {
         ? sessions.sublist(0, mid).where((s) => s.completed).length / mid
         : 0.0;
     final secondHalfRate = sessions.length > mid
-        ? sessions
-                .sublist(mid)
-                .where((s) => s.completed)
-                .length /
-            (sessions.length - mid)
+        ? sessions.sublist(mid).where((s) => s.completed).length /
+              (sessions.length - mid)
         : 0.0;
     final trendDirection = (secondHalfRate - firstHalfRate) > 0.05
         ? 'improving'
         : (firstHalfRate - secondHalfRate) > 0.05
-            ? 'declining'
-            : 'stable';
+        ? 'declining'
+        : 'stable';
 
     // ── Behavior signals ──
-    final signals = _computeBehaviorSignals(sessions, completed, abandoned);
+    final signals = _computeBehaviorSignals(
+      sessions,
+      completed,
+      abandoned,
+      input.interruptionSummary?.recordedCount,
+    );
 
     // ── Recommended duration ──
     final recommended = avgMinutes > 0 ? (avgMinutes / 5).round() * 5 : 25;
@@ -390,43 +442,50 @@ class MockAiService implements AiService {
     List<FocusSessionSummary> sessions,
     int completed,
     int abandoned,
+    int? recordedInterruptions,
   ) {
     final detectedPatterns = <String>[];
 
     // Peak productivity window
-    final morningSessions =
-        sessions.where((s) => s.startedAt.hour >= 5 && s.startedAt.hour < 12);
-    final afternoonSessions =
-        sessions.where((s) => s.startedAt.hour >= 12 && s.startedAt.hour < 17);
-    final eveningSessions =
-        sessions.where((s) => s.startedAt.hour >= 17 || s.startedAt.hour < 5);
+    final morningSessions = sessions.where(
+      (s) => s.startedAt.hour >= 5 && s.startedAt.hour < 12,
+    );
+    final afternoonSessions = sessions.where(
+      (s) => s.startedAt.hour >= 12 && s.startedAt.hour < 17,
+    );
+    final eveningSessions = sessions.where(
+      (s) => s.startedAt.hour >= 17 || s.startedAt.hour < 5,
+    );
 
     final morningRate = morningSessions.isNotEmpty
         ? morningSessions.where((s) => s.completed).length /
-            morningSessions.length
+              morningSessions.length
         : 0.0;
     final afternoonRate = afternoonSessions.isNotEmpty
         ? afternoonSessions.where((s) => s.completed).length /
-            afternoonSessions.length
+              afternoonSessions.length
         : 0.0;
     final eveningRate = eveningSessions.isNotEmpty
         ? eveningSessions.where((s) => s.completed).length /
-            eveningSessions.length
+              eveningSessions.length
         : 0.0;
 
     String? peakWindow;
     if (morningRate >= 0.6 && morningRate > afternoonRate + 0.1) {
       peakWindow = 'morning';
       detectedPatterns.add(
-          'Strong morning performer — ${(morningRate * 100).toStringAsFixed(0)}% completion rate before noon');
+        'Strong morning performer — ${(morningRate * 100).toStringAsFixed(0)}% completion rate before noon',
+      );
     } else if (afternoonRate >= 0.6 && afternoonRate > morningRate + 0.1) {
       peakWindow = 'afternoon';
       detectedPatterns.add(
-          'Afternoon is your power zone — ${(afternoonRate * 100).toStringAsFixed(0)}% completion rate');
+        'Afternoon is your power zone — ${(afternoonRate * 100).toStringAsFixed(0)}% completion rate',
+      );
     } else if (eveningRate >= 0.6) {
       peakWindow = 'evening';
       detectedPatterns.add(
-          'You hit your stride in the evening — ${(eveningRate * 100).toStringAsFixed(0)}% completion rate after 5 PM');
+        'You hit your stride in the evening — ${(eveningRate * 100).toStringAsFixed(0)}% completion rate after 5 PM',
+      );
     }
 
     // Procrastination score: abandoned sessions as ratio, weighted by recency
@@ -436,41 +495,46 @@ class MockAiService implements AiService {
 
     if (procrastinationScore > 0.4) {
       detectedPatterns.add(
-          '$abandoned abandoned sessions out of ${sessions.length} — this suggests interruptions or difficulty starting');
+        '$abandoned abandoned sessions out of ${sessions.length} — this suggests interruptions or difficulty starting',
+      );
     }
 
     // Burnout risk: declining trend + high abandonment + high volume
     final mid = sessions.length ~/ 2;
-    final recentAbandoned =
-        sessions.sublist(mid).where((s) => !s.completed).length;
+    final recentAbandoned = sessions
+        .sublist(mid)
+        .where((s) => !s.completed)
+        .length;
     final recentTotal = sessions.length - mid;
-    final recentAbandonRate =
-        recentTotal > 0 ? recentAbandoned / recentTotal : 0.0;
+    final recentAbandonRate = recentTotal > 0
+        ? recentAbandoned / recentTotal
+        : 0.0;
 
     double burnoutRisk = 0.0;
     if (recentAbandonRate > 0.3) burnoutRisk += 0.3;
     if (procrastinationScore > 0.3) burnoutRisk += 0.3;
-    final totalMin =
-        sessions.fold<int>(0, (sum, s) => sum + s.durationMinutes);
+    final totalMin = sessions.fold<int>(0, (sum, s) => sum + s.durationMinutes);
     if (totalMin > 600) burnoutRisk += 0.2;
     if (recentAbandonRate > 0.5) burnoutRisk += 0.2;
     burnoutRisk = burnoutRisk.clamp(0.0, 1.0);
 
     if (burnoutRisk > 0.5) {
-      detectedPatterns
-          .add('Burnout risk elevated — ${(burnoutRisk * 100).toStringAsFixed(0)}% based on recent abandonment patterns');
+      detectedPatterns.add(
+        'Burnout risk elevated — ${(burnoutRisk * 100).toStringAsFixed(0)}% based on recent abandonment patterns',
+      );
     }
 
     // Focus endurance: average completed session duration
     final completedSessions = sessions.where((s) => s.completed).toList();
     final focusEndurance = completedSessions.isNotEmpty
         ? completedSessions.fold<int>(0, (sum, s) => sum + s.durationMinutes) /
-            completedSessions.length
+              completedSessions.length
         : 0.0;
 
     if (focusEndurance > 0 && focusEndurance < 20) {
       detectedPatterns.add(
-          'Focus endurance averages ${focusEndurance.toStringAsFixed(0)} min — consider building up gradually');
+        'Focus endurance averages ${focusEndurance.toStringAsFixed(0)} min — consider building up gradually',
+      );
     }
 
     // Task overload severity
@@ -478,7 +542,8 @@ class MockAiService implements AiService {
     if (sessions.length > 15) {
       overloadSeverity = 'high';
       detectedPatterns.add(
-          'High session volume (${sessions.length} in the period) — watch for signs of overload');
+        'High session volume (${sessions.length} in the period) — watch for signs of overload',
+      );
     } else if (sessions.length > 8) {
       overloadSeverity = 'medium';
     }
@@ -487,7 +552,7 @@ class MockAiService implements AiService {
       peakProductivityWindow: peakWindow,
       procrastinationScore: procrastinationScore,
       burnoutRisk: burnoutRisk,
-      interruptionCount: abandoned,
+      interruptionCount: recordedInterruptions,
       focusEnduranceMinutes: focusEndurance,
       taskOverloadSeverity: overloadSeverity,
       detectedPatterns: detectedPatterns,
@@ -510,7 +575,7 @@ class MockAiService implements AiService {
       return isZh
           ? '暂无足够数据分析您的专注模式。完成3-5次专注后，我将开始识别您的节奏规律。'
           : 'I don\'t have enough data to analyze your focus patterns yet. '
-              'Complete 3-5 focus sessions and I\'ll start to see your rhythms.';
+                'Complete 3-5 focus sessions and I\'ll start to see your rhythms.';
     }
 
     final parts = <String>[];
@@ -519,19 +584,24 @@ class MockAiService implements AiService {
     // Opening observation — specific and personal
     if (signals.peakProductivityWindow == 'morning' && completionRate >= 0.7) {
       parts.add(
-          'Your mornings are clearly when you do your best work — $ratePercent% completion rate before noon. '
-          'That\'s a pattern worth protecting.');
-    } else if (signals.peakProductivityWindow != null && completionRate >= 0.7) {
+        'Your mornings are clearly when you do your best work — $ratePercent% completion rate before noon. '
+        'That\'s a pattern worth protecting.',
+      );
+    } else if (signals.peakProductivityWindow != null &&
+        completionRate >= 0.7) {
       parts.add(
-          'You\'ve completed $ratePercent% of your sessions — that\'s solid consistency. '
-          'Your ${signals.peakProductivityWindow}s stand out as your strongest window.');
+        'You\'ve completed $ratePercent% of your sessions — that\'s solid consistency. '
+        'Your ${signals.peakProductivityWindow}s stand out as your strongest window.',
+      );
     } else if (completionRate >= 0.7) {
       parts.add(
-          'You\'re finishing $ratePercent% of your sessions across $totalMinutes total minutes. '
-          'That\'s a strong foundation.');
+        'You\'re finishing $ratePercent% of your sessions across $totalMinutes total minutes. '
+        'That\'s a strong foundation.',
+      );
     } else {
       parts.add(
-          'You\'ve logged $totalMinutes minutes across ${sessions.length} sessions, with a $ratePercent% completion rate.');
+        'You\'ve logged $totalMinutes minutes across ${sessions.length} sessions, with a $ratePercent% completion rate.',
+      );
     }
 
     // Abandonment pattern observation
@@ -543,28 +613,32 @@ class MockAiService implements AiService {
           .length;
       if (afternoonAbandoned >= abandoned * 0.5) {
         parts.add(
-            'I notice most of your abandoned sessions ($afternoonAbandoned of $abandoned) happen in the afternoon. '
-            'There might be something about that time window — interruptions, energy dips, or meeting fatigue — '
-            'that\'s making it harder to finish.');
+          'I notice most of your abandoned sessions ($afternoonAbandoned of $abandoned) happen in the afternoon. '
+          'There might be something about that time window — interruptions, energy dips, or meeting fatigue — '
+          'that\'s making it harder to finish.',
+        );
       } else {
         parts.add(
-            '$abandoned sessions weren\'t completed. Even if life got in the way, '
-            'shorter sessions might help you finish more consistently.');
+          '$abandoned sessions weren\'t completed. Even if life got in the way, '
+          'shorter sessions might help you finish more consistently.',
+        );
       }
     }
 
     // Endurance observation
     if (signals.focusEnduranceMinutes > 0) {
       parts.add(
-          'Your average completed session runs ${signals.focusEnduranceMinutes.toStringAsFixed(0)} minutes. '
-          'I\'d recommend building from there rather than jumping to longer blocks.');
+        'Your average completed session runs ${signals.focusEnduranceMinutes.toStringAsFixed(0)} minutes. '
+        'I\'d recommend building from there rather than jumping to longer blocks.',
+      );
     }
 
     // Burnout flag
     if ((signals.burnoutRisk ?? 0) > 0.4) {
       parts.add(
-          'I\'m seeing some signs of fatigue — your recent completion rate is trending down. '
-          'A lighter day or two might actually help you come back stronger.');
+        'I\'m seeing some signs of fatigue — your recent completion rate is trending down. '
+        'A lighter day or two might actually help you come back stronger.',
+      );
     }
 
     return parts.join(' ');
@@ -596,51 +670,59 @@ class MockAiService implements AiService {
 
     final completed = sessions.where((s) => s.completed).length;
     final abandoned = sessions.where((s) => !s.completed).length;
-    final sessionsWithActual = sessions.where((s) => s.actualDurationMinutes != null);
+    final sessionsWithActual = sessions.where(
+      (s) => s.actualDurationMinutes != null,
+    );
 
     // 1. Streak insight — with cause + evidence + action
     if (input.currentStreak >= 3) {
       final sessionDays = <String>{};
       for (final s in sessions) {
         sessionDays.add(
-            '${s.startedAt.year}-${s.startedAt.month}-${s.startedAt.day}');
+          '${s.startedAt.year}-${s.startedAt.month}-${s.startedAt.day}',
+        );
       }
-      insights.add(AiInsight(
-        id: 'insight_streak_${now.millisecondsSinceEpoch}',
-        headline: '${input.currentStreak}-day streak and counting',
-        body:
-            'You\'ve shown up for ${input.currentStreak} consecutive days. Your best streak is ${input.bestStreak} days. '
-            'The research is clear on this one — streaks build identity. You\'re not "trying to focus more," '
-            'you\'re becoming someone who focuses daily. To protect this: if you feel a low-energy day coming, '
-            'do a 10-minute session rather than skipping entirely. The streak matters more than the duration.',
-        category: 'consistency',
-        priority: input.currentStreak >= 7
-            ? AiInsightPriority.high
-            : AiInsightPriority.medium,
-        createdAt: now,
-      ));
+      insights.add(
+        AiInsight(
+          id: 'insight_streak_${now.millisecondsSinceEpoch}',
+          headline: '${input.currentStreak}-day streak and counting',
+          body:
+              'You\'ve shown up for ${input.currentStreak} consecutive days. Your best streak is ${input.bestStreak} days. '
+              'The research is clear on this one — streaks build identity. You\'re not "trying to focus more," '
+              'you\'re becoming someone who focuses daily. To protect this: if you feel a low-energy day coming, '
+              'do a 10-minute session rather than skipping entirely. The streak matters more than the duration.',
+          category: 'consistency',
+          priority: input.currentStreak >= 7
+              ? AiInsightPriority.high
+              : AiInsightPriority.medium,
+          createdAt: now,
+        ),
+      );
     }
 
     // 2. Completion quality insight — with specific evidence
     if (sessions.isNotEmpty) {
       final rate = completed / sessions.length;
       if (rate >= 0.8 && sessions.length >= 5) {
-        final avgCompleted = sessions
+        final avgCompleted =
+            sessions
                 .where((s) => s.completed)
                 .fold<int>(0, (sum, s) => sum + s.durationMinutes) /
             completed;
-        insights.add(AiInsight(
-          id: 'insight_rate_${now.millisecondsSinceEpoch + 1}',
-          headline: 'You finish what you start',
-          body:
-              '${(rate * 100).toStringAsFixed(0)}% completion rate across ${sessions.length} sessions, '
-              'averaging ${avgCompleted.toStringAsFixed(0)} minutes each. That\'s real consistency — '
-              'you\'re not just starting sessions, you\'re completing them. Next step: try extending '
-              'one session per day by 5 minutes. Small stretches build capacity without breaking your rhythm.',
-          category: 'productivity',
-          priority: AiInsightPriority.medium,
-          createdAt: now,
-        ));
+        insights.add(
+          AiInsight(
+            id: 'insight_rate_${now.millisecondsSinceEpoch + 1}',
+            headline: 'You finish what you start',
+            body:
+                '${(rate * 100).toStringAsFixed(0)}% completion rate across ${sessions.length} sessions, '
+                'averaging ${avgCompleted.toStringAsFixed(0)} minutes each. That\'s real consistency — '
+                'you\'re not just starting sessions, you\'re completing them. Next step: try extending '
+                'one session per day by 5 minutes. Small stretches build capacity without breaking your rhythm.',
+            category: 'productivity',
+            priority: AiInsightPriority.medium,
+            createdAt: now,
+          ),
+        );
       } else if (rate < 0.5 && sessions.length >= 5) {
         // Find the most common abandonment hour
         final abandonHours = <int, int>{};
@@ -650,63 +732,73 @@ class MockAiService implements AiService {
         }
         final worstHour = abandonHours.entries.isNotEmpty
             ? abandonHours.entries
-                .reduce((a, b) => a.value > b.value ? a : b)
-                .key
+                  .reduce((a, b) => a.value > b.value ? a : b)
+                  .key
             : null;
 
         final worstHourLabel = worstHour != null
             ? ' (especially around $worstHour:00)'
             : '';
 
-        insights.add(AiInsight(
-          id: 'insight_rate_low_${now.millisecondsSinceEpoch + 1}',
-          headline: 'Let\'s figure out what\'s interrupting your flow',
-          body:
-              '${(rate * 100).toStringAsFixed(0)}% completion rate with $abandoned abandoned sessions$worstHourLabel. '
-              'Rather than pushing harder, let\'s try shorter sessions — 15-20 minutes — and see if that changes the pattern. '
-              'A completed 15-minute session builds more momentum than an abandoned 45-minute one.',
-          category: 'suggestion',
-          priority: AiInsightPriority.high,
-          createdAt: now,
-        ));
+        insights.add(
+          AiInsight(
+            id: 'insight_rate_low_${now.millisecondsSinceEpoch + 1}',
+            headline: 'Let\'s figure out what\'s interrupting your flow',
+            body:
+                '${(rate * 100).toStringAsFixed(0)}% completion rate with $abandoned abandoned sessions$worstHourLabel. '
+                'Rather than pushing harder, let\'s try shorter sessions — 15-20 minutes — and see if that changes the pattern. '
+                'A completed 15-minute session builds more momentum than an abandoned 45-minute one.',
+            category: 'suggestion',
+            priority: AiInsightPriority.high,
+            createdAt: now,
+          ),
+        );
       }
     }
 
     // 3. Time-of-day insight — with comparison and action
-    final morningSessions =
-        sessions.where((s) => s.startedAt.hour >= 5 && s.startedAt.hour < 12).toList();
-    final afternoonSessions =
-        sessions.where((s) => s.startedAt.hour >= 12 && s.startedAt.hour < 17).toList();
+    final morningSessions = sessions
+        .where((s) => s.startedAt.hour >= 5 && s.startedAt.hour < 12)
+        .toList();
+    final afternoonSessions = sessions
+        .where((s) => s.startedAt.hour >= 12 && s.startedAt.hour < 17)
+        .toList();
 
     if (morningSessions.length >= 3 && afternoonSessions.length >= 3) {
-      final morningRate = morningSessions.where((s) => s.completed).length /
+      final morningRate =
+          morningSessions.where((s) => s.completed).length /
           morningSessions.length;
-      final afternoonRate = afternoonSessions.where((s) => s.completed).length /
+      final afternoonRate =
+          afternoonSessions.where((s) => s.completed).length /
           afternoonSessions.length;
 
       if (morningRate > afternoonRate + 0.15) {
-        insights.add(AiInsight(
-          id: 'insight_timing_${now.millisecondsSinceEpoch + 2}',
-          headline: 'Your mornings are 25% stronger than your afternoons',
-          body:
-              'Morning completion rate: ${(morningRate * 100).toStringAsFixed(0)}% vs afternoon: ${(afternoonRate * 100).toStringAsFixed(0)}%. '
-              'This gap is significant. Try this experiment for the next 3 days: schedule your hardest task before 10 AM '
-              'and move meetings or admin work to the afternoon. Let\'s see if protecting that morning window changes your output.',
-          category: 'timing',
-          priority: AiInsightPriority.high,
-          createdAt: now,
-        ));
+        insights.add(
+          AiInsight(
+            id: 'insight_timing_${now.millisecondsSinceEpoch + 2}',
+            headline: 'Your mornings are 25% stronger than your afternoons',
+            body:
+                'Morning completion rate: ${(morningRate * 100).toStringAsFixed(0)}% vs afternoon: ${(afternoonRate * 100).toStringAsFixed(0)}%. '
+                'This gap is significant. Try this experiment for the next 3 days: schedule your hardest task before 10 AM '
+                'and move meetings or admin work to the afternoon. Let\'s see if protecting that morning window changes your output.',
+            category: 'timing',
+            priority: AiInsightPriority.high,
+            createdAt: now,
+          ),
+        );
       } else if (afternoonRate > morningRate + 0.1) {
-        insights.add(AiInsight(
-          id: 'insight_timing_${now.millisecondsSinceEpoch + 2}',
-          headline: 'You come alive in the afternoon',
-          body:
-              'Afternoon sessions hit ${(afternoonRate * 100).toStringAsFixed(0)}% completion vs ${(morningRate * 100).toStringAsFixed(0)}% in the morning. '
-              'Don\'t fight your natural rhythm — use mornings for lighter prep work and save your deep focus for that afternoon window.',
-          category: 'timing',
-          priority: AiInsightPriority.medium,
-          createdAt: now,
-        ));
+        insights.add(
+          AiInsight(
+            id: 'insight_timing_${now.millisecondsSinceEpoch + 2}',
+            headline: 'You come alive in the afternoon',
+            body:
+                'Afternoon sessions hit ${(afternoonRate * 100).toStringAsFixed(0)}% completion vs ${(morningRate * 100).toStringAsFixed(0)}% in the morning. '
+                'Don\'t fight your natural rhythm — use mornings for lighter prep work and save your deep focus for that afternoon window.',
+            category: 'timing',
+            priority: AiInsightPriority.medium,
+            createdAt: now,
+          ),
+        );
       }
     }
 
@@ -714,77 +806,91 @@ class MockAiService implements AiService {
     if (abandoned >= 3) {
       final abandonedSessions = sessions.where((s) => !s.completed).toList();
       final avgAbandonedDuration = abandonedSessions.isNotEmpty
-          ? abandonedSessions
-                  .fold<int>(0, (sum, s) => sum + s.durationMinutes) /
-              abandonedSessions.length
+          ? abandonedSessions.fold<int>(
+                  0,
+                  (sum, s) => sum + s.durationMinutes,
+                ) /
+                abandonedSessions.length
           : 0.0;
 
-      insights.add(AiInsight(
-        id: 'insight_interrupt_${now.millisecondsSinceEpoch + 3}',
-        headline: '$abandoned interrupted sessions — let\'s understand why',
-        body:
-            'You\'ve had $abandoned sessions cut short (averaging ${avgAbandonedDuration.toStringAsFixed(0)} min planned). '
-            'The pattern suggests something is pulling you away before you finish. For the next few sessions, '
-            'try enabling Do Not Disturb and closing non-essential tabs before you start. Small environmental changes '
-            'can make a big difference in follow-through.',
-        category: 'productivity',
-        priority: AiInsightPriority.high,
-        createdAt: now,
-      ));
+      insights.add(
+        AiInsight(
+          id: 'insight_interrupt_${now.millisecondsSinceEpoch + 3}',
+          headline: '$abandoned interrupted sessions — let\'s understand why',
+          body:
+              'You\'ve had $abandoned sessions cut short (averaging ${avgAbandonedDuration.toStringAsFixed(0)} min planned). '
+              'The pattern suggests something is pulling you away before you finish. For the next few sessions, '
+              'try enabling Do Not Disturb and closing non-essential tabs before you start. Small environmental changes '
+              'can make a big difference in follow-through.',
+          category: 'productivity',
+          priority: AiInsightPriority.high,
+          createdAt: now,
+        ),
+      );
     }
 
     // 5. Focus endurance insight
     if (sessionsWithActual.length >= 5) {
-      final avgActual = sessionsWithActual.fold<int>(
-              0, (sum, s) => sum + (s.actualDurationMinutes ?? 0)) /
+      final avgActual =
+          sessionsWithActual.fold<int>(
+            0,
+            (sum, s) => sum + (s.actualDurationMinutes ?? 0),
+          ) /
           sessionsWithActual.length;
 
       if (avgActual < 20) {
-        insights.add(AiInsight(
-          id: 'insight_endurance_${now.millisecondsSinceEpoch + 4}',
-          headline: 'Your focus endurance averages ${avgActual.toStringAsFixed(0)} minutes',
-          body:
-              'Across ${sessionsWithActual.length} sessions, you average ${avgActual.toStringAsFixed(0)} minutes of sustained focus before stopping. '
-              'That\'s your current capacity — and it\'s totally fine. The goal isn\'t to suddenly double it. Try adding 3 minutes '
-              'to one session per day this week. Small, sustainable stretches build real endurance.',
-          category: 'productivity',
-          priority: AiInsightPriority.medium,
-          createdAt: now,
-        ));
+        insights.add(
+          AiInsight(
+            id: 'insight_endurance_${now.millisecondsSinceEpoch + 4}',
+            headline:
+                'Your focus endurance averages ${avgActual.toStringAsFixed(0)} minutes',
+            body:
+                'Across ${sessionsWithActual.length} sessions, you average ${avgActual.toStringAsFixed(0)} minutes of sustained focus before stopping. '
+                'That\'s your current capacity — and it\'s totally fine. The goal isn\'t to suddenly double it. Try adding 3 minutes '
+                'to one session per day this week. Small, sustainable stretches build real endurance.',
+            category: 'productivity',
+            priority: AiInsightPriority.medium,
+            createdAt: now,
+          ),
+        );
       }
     }
 
     // 6. Volume awareness insight
     final totalMin = sessions.fold<int>(0, (sum, s) => sum + s.durationMinutes);
     if (totalMin >= 500 && sessions.length >= 10) {
-      insights.add(AiInsight(
-        id: 'insight_volume_${now.millisecondsSinceEpoch + 5}',
-        headline: '$totalMin minutes of deep work this period',
-        body:
-            'That\'s serious commitment — $totalMin minutes across ${sessions.length} sessions. '
-            'But I want to check: how do you feel? High volume without adequate recovery can lead to diminishing returns. '
-            'If you notice your attention wavering or sessions feeling harder to start, take a lighter day. '
-            'Recovery isn\'t laziness — it\'s part of the performance cycle.',
-        category: 'productivity',
-        priority: AiInsightPriority.medium,
-        createdAt: now,
-      ));
+      insights.add(
+        AiInsight(
+          id: 'insight_volume_${now.millisecondsSinceEpoch + 5}',
+          headline: '$totalMin minutes of deep work this period',
+          body:
+              'That\'s serious commitment — $totalMin minutes across ${sessions.length} sessions. '
+              'But I want to check: how do you feel? High volume without adequate recovery can lead to diminishing returns. '
+              'If you notice your attention wavering or sessions feeling harder to start, take a lighter day. '
+              'Recovery isn\'t laziness — it\'s part of the performance cycle.',
+          category: 'productivity',
+          priority: AiInsightPriority.medium,
+          createdAt: now,
+        ),
+      );
     }
 
     // Fallback: only if truly no insights triggered
     if (insights.isEmpty) {
       if (sessions.length >= 3) {
-        insights.add(AiInsight(
-          id: 'insight_early_${now.millisecondsSinceEpoch}',
-          headline: 'Building your focus profile',
-          body:
-              'I\'ve got ${sessions.length} sessions to work with — starting to see the outlines of your patterns. '
-              'As you log more sessions at different times of day, I\'ll be able to pinpoint your peak windows '
-              'and give you more specific, actionable recommendations. For now, the best thing you can do is keep showing up.',
-          category: 'suggestion',
-          priority: AiInsightPriority.low,
-          createdAt: now,
-        ));
+        insights.add(
+          AiInsight(
+            id: 'insight_early_${now.millisecondsSinceEpoch}',
+            headline: 'Building your focus profile',
+            body:
+                'I\'ve got ${sessions.length} sessions to work with — starting to see the outlines of your patterns. '
+                'As you log more sessions at different times of day, I\'ll be able to pinpoint your peak windows '
+                'and give you more specific, actionable recommendations. For now, the best thing you can do is keep showing up.',
+            category: 'suggestion',
+            priority: AiInsightPriority.low,
+            createdAt: now,
+          ),
+        );
       }
     }
 
@@ -794,13 +900,13 @@ class MockAiService implements AiService {
   // ── Streaming (mock: emits full result as single chunk) ──
 
   @override
-  AiStreamingResponse<AiPlanningOutput> planTasksStream(
-    AiPlanningInput input,
-  ) {
+  AiStreamingResponse<AiPlanningOutput> planTasksStream(AiPlanningInput input) {
     return _mockStream<AiPlanningOutput>(
       requestId: 'mock_plan_${DateTime.now().millisecondsSinceEpoch}',
       provider: 'mock',
-      fn: () async => input.mode == PlanMode.refine ? _mockRefineActions(input) : await planTasks(input),
+      fn: () async => input.mode == PlanMode.refine
+          ? _mockRefineActions(input)
+          : await planTasks(input),
     );
   }
 
@@ -816,9 +922,7 @@ class MockAiService implements AiService {
   }
 
   @override
-  AiStreamingResponse<AiInsight> generateInsightsStream(
-    AiInsightsInput input,
-  ) {
+  AiStreamingResponse<AiInsight> generateInsightsStream(AiInsightsInput input) {
     return _mockStream<AiInsight>(
       requestId: 'mock_insight_${DateTime.now().millisecondsSinceEpoch}',
       provider: 'mock',
@@ -839,17 +943,19 @@ class MockAiService implements AiService {
     );
 
     response.onCancel = () => unawaited(controller.close());
-    fn().then((result) {
-      if (!controller.isClosed) {
-        final text = _serializeResult(result);
-        _simulateChunks(controller, text);
-      }
-    }).catchError((error, stack) {
-      if (!controller.isClosed) {
-        controller.addError(error, stack);
-        controller.close();
-      }
-    });
+    fn()
+        .then((result) {
+          if (!controller.isClosed) {
+            final text = _serializeResult(result);
+            _simulateChunks(controller, text);
+          }
+        })
+        .catchError((error, stack) {
+          if (!controller.isClosed) {
+            controller.addError(error, stack);
+            controller.close();
+          }
+        });
 
     return response;
   }
@@ -864,7 +970,8 @@ class MockAiService implements AiService {
         'productivity_score': result.productivityScore,
         'peak_hours': result.peakHours,
         'completed_count': result.completedCount,
-        if (result.completionRate != null) 'completion_rate': result.completionRate,
+        if (result.completionRate != null)
+          'completion_rate': result.completionRate,
         'total_focus_minutes': result.totalFocusMinutes,
         'average_session_minutes': result.averageSessionMinutes,
         'summary': result.summary,
@@ -883,33 +990,41 @@ class MockAiService implements AiService {
       });
     }
     if (result is List<AiInsight>) {
-      return jsonEncode(result
-          .map((i) => {
+      return jsonEncode(
+        result
+            .map(
+              (i) => {
                 'id': i.id,
                 'headline': i.headline,
                 'body': i.body,
                 'category': i.category,
                 'priority': i.priority.name,
-              })
-          .toList());
+              },
+            )
+            .toList(),
+      );
     }
     return result.toString();
   }
 
   void _simulateChunks(
-      StreamController<AiStreamingChunk> controller, String text) {
+    StreamController<AiStreamingChunk> controller,
+    String text,
+  ) {
     int pos = 0;
     const batchSize = 3;
 
     void emitNext() {
       if (controller.isClosed) return;
       if (pos >= text.length) {
-        controller.add(AiStreamingChunk(
-          text: '',
-          index: 0,
-          isFinal: true,
-          accumulatedText: text,
-        ));
+        controller.add(
+          AiStreamingChunk(
+            text: '',
+            index: 0,
+            isFinal: true,
+            accumulatedText: text,
+          ),
+        );
         controller.close();
         return;
       }
@@ -918,12 +1033,14 @@ class MockAiService implements AiService {
       final chunk = text.substring(pos, end);
       pos = end;
 
-      controller.add(AiStreamingChunk(
-        text: chunk,
-        index: 0,
-        isFinal: false,
-        accumulatedText: text.substring(0, end),
-      ));
+      controller.add(
+        AiStreamingChunk(
+          text: chunk,
+          index: 0,
+          isFinal: false,
+          accumulatedText: text.substring(0, end),
+        ),
+      );
 
       Future.delayed(const Duration(milliseconds: 15), emitNext);
     }

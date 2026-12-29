@@ -386,7 +386,7 @@ class OpenAiCompatibleProvider implements AiService {
   AiAnalysisResult _parseAnalysisOutput(AiAnalysisInput input, String raw) {
     try {
       final parsed = _decodeContent(raw) as Map<String, dynamic>;
-      // The app records completed timers, not interruptions or attempted tasks.
+      // Derive peak hours from completed timers. Any voluntary interruption evidence remains separate.
       // Derive observations from those records rather than accepting numeric
       // claims made by a text model.
       final hours = <int, int>{};
@@ -403,9 +403,7 @@ class OpenAiCompatibleProvider implements AiService {
           final volume = b.value.compareTo(a.value);
           return volume != 0 ? volume : a.key.compareTo(b.key);
         });
-      final signals = input.completedCount == 0
-          ? null
-          : BehaviorSignals(focusEnduranceMinutes: input.averageMinutes);
+      final signals = input.observedBehaviorSignals;
       return AiAnalysisResult(
         productivityScore: null,
         peakHours: orderedHours.take(3).map((e) => e.key).toList(),
@@ -480,6 +478,7 @@ class OpenAiCompatibleProvider implements AiService {
       totalFocusMinutes: input.totalMinutes,
       averageSessionMinutes: input.averageMinutes,
       summary: 'Analysis unavailable. Check your API key and try again.',
+      behaviorSignals: input.observedBehaviorSignals,
       recommendedDurationMinutes: 25,
       trendDirection: 'unknown',
     );

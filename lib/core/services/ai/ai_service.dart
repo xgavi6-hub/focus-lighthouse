@@ -1,3 +1,4 @@
+import 'package:focus_lighthouse/core/domain/entities/focus_interruption.dart';
 import 'package:focus_lighthouse/core/domain/entities/ai_insight.dart';
 import 'package:focus_lighthouse/core/domain/entities/ai_planning_input.dart';
 import 'package:focus_lighthouse/core/domain/entities/ai_planning_output.dart';
@@ -36,9 +37,7 @@ abstract class AiService {
   // ── Streaming methods (optional, default throws UnsupportedError) ──
 
   /// Stream a task planning response.
-  AiStreamingResponse<AiPlanningOutput> planTasksStream(
-    AiPlanningInput input,
-  ) {
+  AiStreamingResponse<AiPlanningOutput> planTasksStream(AiPlanningInput input) {
     throw UnsupportedError('Streaming not supported by this provider');
   }
 
@@ -50,9 +49,7 @@ abstract class AiService {
   }
 
   /// Stream an insights generation response.
-  AiStreamingResponse<AiInsight> generateInsightsStream(
-    AiInsightsInput input,
-  ) {
+  AiStreamingResponse<AiInsight> generateInsightsStream(AiInsightsInput input) {
     throw UnsupportedError('Streaming not supported by this provider');
   }
 }
@@ -62,22 +59,40 @@ class AiAnalysisInput {
   final List<FocusSessionSummary> recentSessions;
   final DateTime rangeStart;
   final DateTime rangeEnd;
+
   /// Language hint for AI responses (e.g. 'en', 'zh').
   final String? language;
+
+  /// Voluntary partial sample on this device only; null is unknown.
+  final FocusInterruptionSummary? interruptionSummary;
 
   const AiAnalysisInput({
     required this.recentSessions,
     required this.rangeStart,
     required this.rangeEnd,
     this.language,
+    this.interruptionSummary,
   });
+
+  /// Derive signals from the user's observed data, never from model estimates.
+  /// Completed sessions and voluntary interruption records are independent.
+  BehaviorSignals? get observedBehaviorSignals {
+    final count = interruptionSummary?.recordedCount;
+    if (completedCount == 0 && count == null) return null;
+    return BehaviorSignals(
+      interruptionCount: count,
+      focusEnduranceMinutes: averageMinutes,
+    );
+  }
 
   // Cancelled attempts are removed from local history. Completed sessions
   // provide a count, total and average but no denominator for a success rate.
   int get completedCount => recentSessions.where((s) => s.completed).length;
-  int get totalMinutes => recentSessions.where((s) => s.completed)
+  int get totalMinutes => recentSessions
+      .where((s) => s.completed)
       .fold<int>(0, (sum, s) => sum + s.durationMinutes);
-  double get averageMinutes => completedCount == 0 ? 0 : totalMinutes / completedCount;
+  double get averageMinutes =>
+      completedCount == 0 ? 0 : totalMinutes / completedCount;
 }
 
 /// Lightweight focus session summary for AI analysis.
@@ -107,8 +122,12 @@ class AiInsightsInput {
   final int bestStreak;
   final DateTime rangeStart;
   final DateTime rangeEnd;
+
   /// Language hint for AI responses (e.g. 'en', 'zh').
   final String? language;
+
+  /// Voluntary partial sample on this device only; null is unknown.
+  final FocusInterruptionSummary? interruptionSummary;
 
   const AiInsightsInput({
     required this.recentSessions,
@@ -118,6 +137,7 @@ class AiInsightsInput {
     required this.rangeStart,
     required this.rangeEnd,
     this.language,
+    this.interruptionSummary,
   });
 }
 
