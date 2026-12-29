@@ -95,11 +95,37 @@ class CloudSyncService {
           }
         }
         final priority = row['priority'];
-        final dueDate = validTaskDate(row['due_date']);
+        // A legacy server omits schedule columns altogether. Null on a
+        // migrated server is an explicit clear; missing is not. Accept newer
+        // remote edits to the other fields without discarding the local-only
+        // schedule, and retry that schedule after the server is upgraded.
+        final dueDate = validTaskDate(
+          row.containsKey('due_date') ? row['due_date'] : old?.dueDate,
+        );
         final repeat = validRepeatInterval(
-          row['repeat_interval_days'],
+          row.containsKey('repeat_interval_days')
+              ? row['repeat_interval_days']
+              : old?.repeatIntervalDays,
           dueDate,
         );
+        final rawParent = row.containsKey('recurrence_parent_id')
+            ? row['recurrence_parent_id']
+            : old?.recurrenceParentId;
+        final completed = row['is_completed'] == true;
+        final completedOn = completed && repeat != 0
+            ? validTaskDate(
+                row.containsKey('completed_on')
+                    ? row['completed_on']
+                    : old?.completedOn,
+              )
+            : null;
+        final keepSchedulePending =
+            deleted == null &&
+            ((!row.containsKey('due_date') && dueDate != null) ||
+                (!row.containsKey('repeat_interval_days') && repeat != 0) ||
+                (!row.containsKey('recurrence_parent_id') &&
+                    rawParent is String) ||
+                (!row.containsKey('completed_on') && completedOn != null));
         final incoming = TaskCollection(
           id: old?.id ?? Isar.autoIncrement,
           taskId: id,
@@ -117,15 +143,14 @@ class CloudSyncService {
           estimatedDurationMinutes: row['estimated_duration_minutes'] as int?,
           dueDate: dueDate,
           repeatIntervalDays: repeat,
-          completedOn: validTaskDate(row['completed_on']),
-          recurrenceParentId: row['recurrence_parent_id'] is String
-              ? row['recurrence_parent_id'] as String
-              : null,
-          isCompleted: row['is_completed'] == true,
+          completedOn: completedOn,
+          recurrenceParentId: rawParent is String ? rawParent : null,
+          isCompleted: completed,
           createdAt: created ?? old?.createdAt ?? version ?? DateTime.now(),
           updatedAt: version,
           deletedAt: deleted,
         );
+        if (keepSchedulePending) incoming.markChanged();
         final different = old == null || !_sameTask(old, incoming);
         if (different || old.pendingSync) {
           await db.taskCollections.put(incoming);

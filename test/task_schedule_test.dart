@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:isar_community/isar.dart';
@@ -198,10 +199,15 @@ void main() {
       isCompleted: true,
     );
 
+    Future<void> createCompletedParent(TaskIsarDatasource source) => withClock(
+      Clock.fixed(DateTime(2027, 1, 1, 12)),
+      () => source.createTask(task: parent),
+    );
+
     test(
       'completed parent creates next occurrence only after scheduled date',
       () async {
-        await TaskIsarDatasource(_Db(db), 'A').createTask(task: parent);
+        await createCompletedParent(TaskIsarDatasource(_Db(db), 'A'));
         expect(
           await materializeRecurringTasks(
             db,
@@ -265,8 +271,8 @@ void main() {
       () async {
         final source = TaskIsarDatasource(_Db(db), 'A');
         final replica = TaskIsarDatasource(_Db(other), 'A');
-        await source.createTask(task: parent);
-        await replica.createTask(task: parent);
+        await createCompletedParent(source);
+        await createCompletedParent(replica);
         final first = await materializeRecurringTasks(
           db,
           userId: 'A',
@@ -305,10 +311,62 @@ void main() {
     );
 
     test(
+      'newer legacy row preserves a pending schedule; explicit null clears it',
+      () async {
+        final source = TaskIsarDatasource(_Db(db), 'A');
+        await createCompletedParent(source);
+        final cloud = _Cloud()..migrated = false;
+        final sync = CloudSyncService(_Db(db), cloud);
+        final old = (await db.taskCollections.getByTaskId('P'))!;
+        final remote = <String, dynamic>{
+          'id': 'P',
+          'user_id': 'A',
+          'title': 'Remote title',
+          'is_completed': true,
+          'updated_at': old.updatedAt!
+              .toUtc()
+              .add(const Duration(days: 1))
+              .toIso8601String(),
+        };
+        cloud.tasks['P'] = remote;
+        await sync.pullAll('A');
+        final merged = (await db.taskCollections.getByTaskId('P'))!;
+        expect(merged.title, 'Remote title');
+        expect(merged.dueDate, '2027-01-01');
+        expect(merged.completedOn, '2027-01-01');
+        expect(merged.pendingSync, isTrue);
+        cloud.migrated = true;
+        await sync.pushPending('A');
+        expect(cloud.tasks['P']!['repeat_interval_days'], 1);
+        expect(
+          (await db.taskCollections.getByTaskId('P'))!.pendingSync,
+          isFalse,
+        );
+        await sync.mergeTasks('A', [
+          {
+            ...remote,
+            'updated_at': merged.updatedAt!
+                .toUtc()
+                .add(const Duration(days: 1))
+                .toIso8601String(),
+            'due_date': null,
+            'repeat_interval_days': 0,
+            'completed_on': null,
+            'recurrence_parent_id': null,
+          },
+        ]);
+        final cleared = (await db.taskCollections.getByTaskId('P'))!;
+        expect(cleared.dueDate, isNull);
+        expect(cleared.repeatIntervalDays, 0);
+        expect(cleared.pendingSync, isFalse);
+      },
+    );
+
+    test(
       'legacy schema permits ordinary uploads but scheduled rows remain pending',
       () async {
         final source = TaskIsarDatasource(_Db(db), 'A');
-        await source.createTask(task: parent);
+        await createCompletedParent(source);
         await source.createTask(
           task: TaskModel(
             id: 'plain',

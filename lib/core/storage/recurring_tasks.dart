@@ -18,8 +18,10 @@ Future<List<RecurringTaskCreated>> materializeRecurringTasks(
   final created = <RecurringTaskCreated>[];
   await isar.writeTxn(() async {
     final complete = await isar.taskCollections
-        .filter()
+        .where()
         .userIdEqualTo(userId)
+        .filter()
+        .repeatIntervalDaysGreaterThan(0)
         .isCompletedEqualTo(true)
         .deletedAtIsNull()
         .findAll();
