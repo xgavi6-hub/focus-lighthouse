@@ -41,9 +41,10 @@ class PromptBuilder {
           final est = t.estimatedDurationMinutes != null
               ? ' (~${t.estimatedDurationMinutes} min)'
               : '';
+          final due = t.dueDate == null ? '' : ' [due ${t.dueDate}]';
           final daysAgo = DateTime.now().difference(t.createdAt).inDays;
           final age = daysAgo > 0 ? ' [created $daysAgo days ago]' : ' [new]';
-          return '- [id: ${t.id}] [$priorityLabel] ${t.title}$est${t.description.isNotEmpty ? ' - ${t.description}' : ''}$age';
+          return '- [id: ${t.id}] [$priorityLabel] ${t.title}$est${t.description.isNotEmpty ? ' - ${t.description}' : ''}$age$due';
         })
         .join('\n');
 

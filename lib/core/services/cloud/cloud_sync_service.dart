@@ -4,6 +4,7 @@ import 'package:isar_community/isar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'package:focus_lighthouse/core/domain/entities/task_priority.dart';
+import 'package:focus_lighthouse/core/domain/task_schedule.dart';
 import 'package:focus_lighthouse/core/domain/entities/timer_status.dart';
 import 'package:focus_lighthouse/core/services/cloud/cloud_data_service.dart';
 import 'package:focus_lighthouse/core/storage/account_preferences.dart';
@@ -94,6 +95,37 @@ class CloudSyncService {
           }
         }
         final priority = row['priority'];
+        // A legacy server omits schedule columns altogether. Null on a
+        // migrated server is an explicit clear; missing is not. Accept newer
+        // remote edits to the other fields without discarding the local-only
+        // schedule, and retry that schedule after the server is upgraded.
+        final dueDate = validTaskDate(
+          row.containsKey('due_date') ? row['due_date'] : old?.dueDate,
+        );
+        final repeat = validRepeatInterval(
+          row.containsKey('repeat_interval_days')
+              ? row['repeat_interval_days']
+              : old?.repeatIntervalDays,
+          dueDate,
+        );
+        final rawParent = row.containsKey('recurrence_parent_id')
+            ? row['recurrence_parent_id']
+            : old?.recurrenceParentId;
+        final completed = row['is_completed'] == true;
+        final completedOn = completed && repeat != 0
+            ? validTaskDate(
+                row.containsKey('completed_on')
+                    ? row['completed_on']
+                    : old?.completedOn,
+              )
+            : null;
+        final keepSchedulePending =
+            deleted == null &&
+            ((!row.containsKey('due_date') && dueDate != null) ||
+                (!row.containsKey('repeat_interval_days') && repeat != 0) ||
+                (!row.containsKey('recurrence_parent_id') &&
+                    rawParent is String) ||
+                (!row.containsKey('completed_on') && completedOn != null));
         final incoming = TaskCollection(
           id: old?.id ?? Isar.autoIncrement,
           taskId: id,
@@ -109,11 +141,16 @@ class CloudSyncService {
               ? TaskPriority.values[priority]
               : TaskPriority.medium,
           estimatedDurationMinutes: row['estimated_duration_minutes'] as int?,
-          isCompleted: row['is_completed'] == true,
+          dueDate: dueDate,
+          repeatIntervalDays: repeat,
+          completedOn: completedOn,
+          recurrenceParentId: rawParent is String ? rawParent : null,
+          isCompleted: completed,
           createdAt: created ?? old?.createdAt ?? version ?? DateTime.now(),
           updatedAt: version,
           deletedAt: deleted,
         );
+        if (keepSchedulePending) incoming.markChanged();
         final different = old == null || !_sameTask(old, incoming);
         if (different || old.pendingSync) {
           await db.taskCollections.put(incoming);
@@ -130,6 +167,10 @@ class CloudSyncService {
       a.priority == b.priority &&
       a.isCompleted == b.isCompleted &&
       a.estimatedDurationMinutes == b.estimatedDurationMinutes &&
+      a.dueDate == b.dueDate &&
+      (a.repeatIntervalDays ?? 0) == (b.repeatIntervalDays ?? 0) &&
+      a.recurrenceParentId == b.recurrenceParentId &&
+      a.completedOn == b.completedOn &&
       a.createdAt == b.createdAt &&
       a.updatedAt == b.updatedAt &&
       a.deletedAt == b.deletedAt;
@@ -218,9 +259,7 @@ class CloudSyncService {
       for (final task in tasks) {
         if (_disposed) return;
         try {
-          await _cloud
-              .upsertTask(_taskJson(task))
-              .timeout(const Duration(seconds: 10));
+          await _uploadTask(task);
           if (_disposed) return;
           await db.writeTxn(() async {
             final current = await db.taskCollections.get(task.id);
@@ -282,6 +321,35 @@ class CloudSyncService {
     } while (!_disposed && _queued.contains(uid));
   }
 
+  Future<void> _uploadTask(TaskCollection task) async {
+    final row = _taskJson(task);
+    try {
+      await _cloud.upsertTask(row).timeout(const Duration(seconds: 10));
+    } on PostgrestException catch (error) {
+      // Ordinary tasks can continue syncing while the account's server
+      // migration is pending. Scheduled tasks must retain their pending flag:
+      // never acknowledge a write that silently discarded a deadline or rule.
+      if (task.dueDate != null ||
+          (task.repeatIntervalDays ?? 0) != 0 ||
+          task.recurrenceParentId != null ||
+          task.completedOn != null ||
+          !['PGRST204', '42703'].contains(error.code) ||
+          ![
+            'due_date',
+            'repeat_interval_days',
+            'recurrence_parent_id',
+            'completed_on',
+          ].any(error.message.contains)) {
+        rethrow;
+      }
+      row.remove('due_date');
+      row.remove('repeat_interval_days');
+      row.remove('recurrence_parent_id');
+      row.remove('completed_on');
+      await _cloud.upsertTask(row).timeout(const Duration(seconds: 10));
+    }
+  }
+
   static CloudRow _taskJson(TaskCollection row) => {
     'id': row.taskId,
     'user_id': row.userId,
@@ -290,6 +358,13 @@ class CloudSyncService {
     'is_completed': row.isCompleted,
     'priority': row.priority.index,
     'estimated_duration_minutes': row.estimatedDurationMinutes,
+    'due_date': validTaskDate(row.dueDate),
+    'repeat_interval_days': validRepeatInterval(
+      row.repeatIntervalDays,
+      validTaskDate(row.dueDate),
+    ),
+    'recurrence_parent_id': row.recurrenceParentId,
+    'completed_on': validTaskDate(row.completedOn),
     'sort_order': 0,
     'created_at': row.createdAt.toUtc().toIso8601String(),
     'updated_at': row.updatedAt!.toUtc().toIso8601String(),
