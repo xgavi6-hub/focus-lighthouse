@@ -30,6 +30,10 @@ class TaskEntity {
     required this.userId,
   });
 
+  /// The next occurrence runs in a group; completed repeat history does not.
+  /// Keep the existing replay behavior for ordinary tasks.
+  bool get runnableInGroup => !isCompleted || repeatIntervalDays == 0;
+
   // Synced tasks can predate the timer limits. An invalid estimate should
   // still let the user start a session using the configured preset.
   int? get timerMinutes => _allowedMinutes(estimatedDurationMinutes)

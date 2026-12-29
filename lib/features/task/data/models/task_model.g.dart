@@ -15,6 +15,9 @@ _TaskModel _$TaskModelFromJson(Map<String, dynamic> json) => _TaskModel(
       $enumDecodeNullable(_$TaskPriorityEnumMap, json['priority']) ??
       TaskPriority.medium,
   estimatedDurationMinutes: (json['estimatedDurationMinutes'] as num?)?.toInt(),
+  dueDate: json['dueDate'] as String?,
+  repeatIntervalDays: (json['repeatIntervalDays'] as num?)?.toInt() ?? 0,
+  recurrenceParentId: json['recurrenceParentId'] as String?,
   createdAt: DateTime.parse(json['createdAt'] as String),
   updatedAt: json['updatedAt'] == null
       ? null
@@ -30,6 +33,9 @@ Map<String, dynamic> _$TaskModelToJson(_TaskModel instance) =>
       'isCompleted': instance.isCompleted,
       'priority': _$TaskPriorityEnumMap[instance.priority]!,
       'estimatedDurationMinutes': instance.estimatedDurationMinutes,
+      'dueDate': instance.dueDate,
+      'repeatIntervalDays': instance.repeatIntervalDays,
+      'recurrenceParentId': instance.recurrenceParentId,
       'createdAt': instance.createdAt.toIso8601String(),
       'updatedAt': instance.updatedAt?.toIso8601String(),
       'userId': instance.userId,

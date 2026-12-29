@@ -106,6 +106,12 @@ void main() {
       final entity = scheduled.toEntity();
       expect(TaskModel.fromEntity(entity).toJson(), scheduled.toJson());
       expect(entity.copyWith(clearDueDate: true).repeatIntervalDays, 0);
+      expect(entity.runnableInGroup, isTrue);
+      expect(entity.copyWith(isCompleted: true).runnableInGroup, isFalse);
+      expect(
+        legacy.toEntity().copyWith(isCompleted: true).runnableInGroup,
+        isTrue,
+      );
     },
   );
 

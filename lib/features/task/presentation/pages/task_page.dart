@@ -582,8 +582,7 @@ class _TaskPageState extends ConsumerState<TaskPage> {
       // Historical repeat occurrences remain inspectable, but starting a
       // group must execute today's successor instead of every completed
       // occurrence in its history. Preserve the old behavior for ordinary tasks.
-      final runnableGroupTasks = groupTasks.where((t) =>
-          !t.isCompleted || t.repeatIntervalDays == 0).toList();
+      final runnableGroupTasks = groupTasks.where((t) => t.runnableInGroup).toList();
 
       final isCollapsed = _collapsedGroups.contains(groupName);
       final flow = ref.read(groupFlowProvider);
