@@ -1,3 +1,5 @@
+import 'weekly_focus_report.dart';
+
 class DailyFocusPoint {
   final DateTime date;
   final int totalSeconds;
@@ -19,6 +21,7 @@ class StatsEntity {
   final List<DailyFocusPoint> dailyFocus;
   final List<DailyFocusPoint> focusDaily;
   final List<DailyFocusPoint> simpleDaily;
+  final WeeklyFocusReport? weeklyReport;
 
   const StatsEntity({
     required this.todayFocusSeconds,
@@ -31,6 +34,7 @@ class StatsEntity {
     required this.dailyFocus,
     required this.focusDaily,
     required this.simpleDaily,
+    this.weeklyReport,
   });
 
   String formatSeconds(int totalSeconds) {

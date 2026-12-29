@@ -114,6 +114,32 @@ class FocusSessionSummary {
   });
 }
 
+/// Aggregate-only context for an explicitly requested week review. No task
+/// titles, session identifiers, reasons, or raw history need to leave the device.
+class AiWeeklyReviewContext {
+  final DateTime previousWeekStart;
+  final DateTime previousAsOf;
+  final int currentMinutes;
+  final int previousMinutes;
+  final int currentSessions;
+  final int previousSessions;
+  final int currentActiveDays;
+  final int previousActiveDays;
+  final int? dailyTargetMinutes;
+
+  const AiWeeklyReviewContext({
+    required this.previousWeekStart,
+    required this.previousAsOf,
+    required this.currentMinutes,
+    required this.previousMinutes,
+    required this.currentSessions,
+    required this.previousSessions,
+    required this.currentActiveDays,
+    required this.previousActiveDays,
+    this.dailyTargetMinutes,
+  });
+}
+
 /// Input for generating behavioral insights.
 class AiInsightsInput {
   final List<FocusSessionSummary> recentSessions;
@@ -129,6 +155,9 @@ class AiInsightsInput {
   /// Voluntary partial sample on this device only; null is unknown.
   final FocusInterruptionSummary? interruptionSummary;
 
+  /// Only set for the statistics page's explicit AI week review.
+  final AiWeeklyReviewContext? weeklyReview;
+
   const AiInsightsInput({
     required this.recentSessions,
     required this.totalCompletedSessions,
@@ -138,6 +167,7 @@ class AiInsightsInput {
     required this.rangeEnd,
     this.language,
     this.interruptionSummary,
+    this.weeklyReview,
   });
 }
 

@@ -182,6 +182,8 @@ class PromptBuilder {
   // -- Insights prompt --
 
   String buildInsightsPrompt(AiInsightsInput input) {
+    final review = input.weeklyReview;
+    if (review != null) return _buildWeeklyReviewPrompt(input, review);
     final sessions = input.recentSessions;
     final completedCount = sessions.where((s) => s.completed).length;
     final completedSessions = sessions.where((s) => s.completed).toList();
@@ -217,6 +219,40 @@ class PromptBuilder {
         '[{"id":"uid","headline":"Your 9 AM window is untouchable",'
         '"body":"You completed 6 sessions at 8-10 AM and 2 after 2 PM. '
         'Protect 8:30-10:30 AM for hardest tasks.","category":"timing","priority":"high"}]'
+        '${_langInstruction(input.language)}';
+  }
+
+  String _buildWeeklyReviewPrompt(
+    AiInsightsInput input,
+    AiWeeklyReviewContext review,
+  ) {
+    return '$_enginePersona\n\n'
+        'WEEK REVIEW AND NEXT-WEEK PLAN\n'
+        'These are aggregate completed-focus records only. They exclude '
+        'ordinary timers, interruptions and unfinished sessions. '
+        'The current calendar week is incomplete. The comparison covers '
+        'the same local weekdays and clock time in the previous week.\n'
+        'Current period (local): ${input.rangeStart.toIso8601String()} '
+        'through ${input.rangeEnd.toIso8601String()}\n'
+        '- Focus minutes: ${review.currentMinutes}\n'
+        '- Completed sessions: ${review.currentSessions}\n'
+        '- Active days: ${review.currentActiveDays}\n'
+        'Comparison period (local): ${review.previousWeekStart.toIso8601String()} '
+        'through ${review.previousAsOf.toIso8601String()}\n'
+        '- Focus minutes: ${review.previousMinutes}\n'
+        '- Completed sessions: ${review.previousSessions}\n'
+        '- Active days: ${review.previousActiveDays}\n'
+        'Current daily target (not historical): '
+        '${review.dailyTargetMinutes ?? "not set"}\n\n'
+        'Compare only these numbers. No percentage change when the comparison '
+        'count is zero. Zero may mean there is no recorded history, not failure. '
+        'Do not infer missing data, failed sessions, mental states, peak '
+        'hours, goal attainment, or a completion rate. '
+        'State uncertainty for sparse data. Include at least one practical, '
+        'realistic suggestion for next week. Do not recommend excessive work.\n'
+        'Output ONLY a JSON array of 3-5 insights, each with id, headline, '
+        'body, category (productivity|timing|consistency|suggestion), '
+        'priority (high|medium|low). No markdown.'
         '${_langInstruction(input.language)}';
   }
 
