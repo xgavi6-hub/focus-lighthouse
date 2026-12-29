@@ -29,8 +29,9 @@ extension FocusReportStrings on AppLocalizations {
       ? '$sessions 次专注 · $active/$elapsed 天有记录'
       : '$sessions sessions · $active/$elapsed active days';
   String weeklyMinutesChange(int difference) {
-    if (difference == 0)
+    if (difference == 0) {
       return _zh ? '专注时长与上周同期持平' : 'Same focus time as last week';
+    }
     final delta = difference.abs();
     return _zh
         ? '比上周同期${difference > 0 ? '多' : '少'} $delta 分钟'

@@ -67,7 +67,6 @@ class DailyFocusGoalCard extends ConsumerWidget {
               LinearProgressIndicator(
                 value: (current / target).clamp(0.0, 1.0).toDouble(),
                 semanticsLabel: loc.dailyFocusGoal,
-                semanticsValue: '$current / $target ${loc.minAbbr}',
               ),
               const SizedBox(height: 8),
               Text(
