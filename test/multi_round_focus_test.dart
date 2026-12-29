@@ -47,7 +47,7 @@ void main() {
   );
 
   test('model round-trip retains the local checkpoint intent', () {
-    final session = const FocusSessionModel(
+    const session = FocusSessionModel(
       id: 'one',
       userId: 'A',
       keepTaskOpen: true,
@@ -230,6 +230,41 @@ void main() {
         expect((await tasks.getTaskById(id: 'lesson')).isCompleted, isFalse);
         await tasks.updateCompletion(id: 'lesson', completed: true);
         expect((await tasks.getTaskById(id: 'lesson')).isCompleted, isTrue);
+      },
+    );
+
+    test(
+      'a cancelled paused round never changes the task or its history',
+      () async {
+        final source = FocusIsarDatasource(_DB(isar), 'A');
+        final pristine = (await isar.taskCollections.getByTaskId('lesson'))!;
+        pristine.pendingSync = false; // Task already acknowledged by the cloud.
+        await isar.writeTxn(() => isar.taskCollections.put(pristine));
+        await source.saveSession(
+          session: FocusSessionModel(
+            id: 'paused-round',
+            taskId: 'lesson',
+            userId: 'A',
+            durationMinutes: 30,
+            remainingSeconds: 840,
+            timerStatus: TimerStatus.paused,
+            pausedAt: now,
+            keepTaskOpen: true,
+          ),
+        );
+        await isar.close();
+        isar = await open();
+        final restored = FocusIsarDatasource(_DB(isar), 'A');
+        final paused = await restored.getActiveSession(userId: 'A');
+        expect(paused!.keepTaskOpen, isTrue);
+        expect(paused.remainingSeconds, 840);
+        expect(paused.timerStatus, TimerStatus.paused);
+        await restored.deleteSession(id: paused.id);
+        expect(await restored.getSessionHistory(userId: 'A'), isEmpty);
+        final after = (await isar.taskCollections.getByTaskId('lesson'))!;
+        expect(after.isCompleted, isFalse);
+        expect(after.updatedAt, pristine.updatedAt);
+        expect(after.pendingSync, isFalse);
       },
     );
 

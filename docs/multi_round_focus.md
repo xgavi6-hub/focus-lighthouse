@@ -8,3 +8,7 @@
 - 每轮是否保留任务未完成由本地会话的 `keepTaskOpen` 字段记录，在暂停或重启恢复时保持一致；历史数据缺字段默认为原有单轮自动完成。Isar 添加可空字段并自动迁移旧记录。
 - 云端同步继续上传已有的完成记录和任务 ID，其他设备按正常任务同步获取手动勾选状态与累计时间，不需要新增 Supabase 列。字段只影响本机创建、完成当前轮次的时机；不把本机 checkpoint 的选项写入云端。
 - 未选择多轮专注的已有任务，无论是任务导入、普通计时还是 Group Flow，均沿用已有行为。未执行生产数据库修改。
+
+## 回归验证
+
+`flutter test test/multi_round_focus_test.dart test/timer_entry_test.dart test/group_flow_test.dart test/account_sync_test.dart`。这些用例覆盖多轮入口、任务卡累计、重启后完成或取消、旧版普通计时、Group Flow 以及按账号同步和去重；数据库用例使用本地 Isar，不连接生产服务。
