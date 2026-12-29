@@ -791,11 +791,11 @@ class _BehaviorSignalsCard extends StatelessWidget {
                       'Endurance: ${signals.focusEnduranceMinutes.toStringAsFixed(0)} min',
                   color: theme.colorScheme.primary,
                 ),
-                if (signals.interruptionCount > 0)
+                if (signals.interruptionCount != null)
                   _SignalChip(
                     icon: Icons.warning_amber_rounded,
                     label: '${signals.interruptionCount} interruptions',
-                    color: signals.interruptionCount > 3
+                    color: signals.interruptionCount! > 3
                         ? Colors.red
                         : Colors.orange,
                   ),

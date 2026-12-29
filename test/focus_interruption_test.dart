@@ -9,6 +9,7 @@ import 'package:focus_lighthouse/core/domain/entities/focus_session_entity.dart'
 import 'package:focus_lighthouse/core/localization/app_localizations.dart';
 import 'package:focus_lighthouse/core/providers/settings_defaults.dart';
 import 'package:focus_lighthouse/core/services/ai/ai_service.dart';
+import 'package:focus_lighthouse/core/services/ai/mock_ai_service.dart';
 import 'package:focus_lighthouse/core/services/ai/prompt_builder.dart';
 import 'package:focus_lighthouse/core/services/ai/providers/ai_provider_config.dart';
 import 'package:focus_lighthouse/core/services/ai/providers/openai_compatible_provider.dart';
@@ -270,6 +271,18 @@ void main() {
         promptBuilder: PromptBuilder(),
         httpClient: MockClient((request) async {
           requests.add(request);
+          if (requests.length == 4) {
+            return http.Response(
+              jsonEncode({
+                'choices': [
+                  {
+                    'message': {'content': 'unreadable'},
+                  },
+                ],
+              }),
+              200,
+            );
+          }
           return http.Response(
             jsonEncode({
               'choices': [
@@ -277,7 +290,8 @@ void main() {
                   'message': {
                     'content': jsonEncode({
                       'summary': 'ok',
-                      'behavior_signals': {'interruption_count': 999},
+                      if (requests.length <= 2)
+                        'behavior_signals': {'interruption_count': 999},
                     }),
                   },
                 },
@@ -307,6 +321,74 @@ void main() {
         requests.single.body,
         contains('2 recorded attempts, 40 active seconds'),
       );
+      final unknown = AiAnalysisInput(
+        rangeStart: endedAt,
+        rangeEnd: endedAt.add(const Duration(days: 1)),
+        recentSessions: [
+          FocusSessionSummary(
+            completed: true,
+            durationMinutes: 10,
+            startedAt: endedAt,
+          ),
+        ],
+      );
+      final noConsent = await service.analyzeFocus(unknown);
+      expect(noConsent.behaviorSignals?.interruptionCount, isNull);
+      expect(noConsent.completedCount, 1);
+      expect(requests.last.body, contains('Interruption history: unknown'));
+      final observedOnly = AiAnalysisInput(
+        recentSessions: [],
+        rangeStart: endedAt,
+        rangeEnd: endedAt,
+        interruptionSummary: const FocusInterruptionSummary(
+          recordedCount: 2,
+          activeSeconds: 40,
+        ),
+      );
+      // Optional/malformed model fields cannot erase an actual local count.
+      for (var i = 0; i < 2; i++) {
+        final observed = await service.analyzeFocus(observedOnly);
+        expect(observed.behaviorSignals?.interruptionCount, 2);
+        expect(observed.completedCount, 0);
+        expect(observed.totalFocusMinutes, 0);
+        expect(observed.completionRate, isNull);
+      }
+    },
+  );
+
+  test(
+    'local AI also respects consent without needing a completed timer',
+    () async {
+      final offline = MockAiService();
+      final input = AiAnalysisInput(
+        recentSessions: [],
+        rangeStart: endedAt,
+        rangeEnd: endedAt,
+        interruptionSummary: const FocusInterruptionSummary(
+          recordedCount: 1,
+          activeSeconds: 23,
+        ),
+      );
+      final observed = await offline.analyzeFocus(input);
+      expect(observed.behaviorSignals?.interruptionCount, 1);
+      expect(observed.completedCount, 0);
+      expect(observed.totalFocusMinutes, 0);
+      expect(observed.completionRate, isNull);
+      final noSharing = await offline.analyzeFocus(
+        AiAnalysisInput(
+          recentSessions: [
+            FocusSessionSummary(
+              completed: true,
+              durationMinutes: 20,
+              startedAt: endedAt,
+            ),
+          ],
+          rangeStart: endedAt,
+          rangeEnd: endedAt,
+        ),
+      );
+      expect(noSharing.behaviorSignals?.interruptionCount, isNull);
+      expect(noSharing.totalFocusMinutes, 20);
     },
   );
 

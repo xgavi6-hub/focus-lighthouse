@@ -277,29 +277,6 @@ class OpenAiCompatibleProvider implements AiService {
   AiAnalysisResult _parseAnalysisOutput(AiAnalysisInput input, String raw) {
     try {
       final parsed = _decodeContent(raw) as Map<String, dynamic>;
-      // Parse behavior signals if present
-      BehaviorSignals? signals;
-      final signalsJson = parsed['behavior_signals'] as Map<String, dynamic>?;
-      if (signalsJson != null) {
-        signals = BehaviorSignals(
-          peakProductivityWindow:
-              signalsJson['peak_productivity_window'] as String?,
-          procrastinationScore:
-              (signalsJson['procrastination_score'] as num?)?.toDouble() ?? 0,
-          burnoutRisk: (signalsJson['burnout_risk'] as num?)?.toDouble() ?? 0,
-          interruptionCount: input.interruptionSummary?.recordedCount ?? 0,
-          focusEnduranceMinutes:
-              (signalsJson['focus_endurance_minutes'] as num?)?.toDouble() ?? 0,
-          taskOverloadSeverity:
-              signalsJson['task_overload_severity'] as String? ?? 'low',
-          detectedPatterns:
-              (signalsJson['detected_patterns'] as List<dynamic>?)
-                  ?.map((e) => e.toString())
-                  .toList() ??
-              [],
-        );
-      }
-
       return AiAnalysisResult(
         productivityScore:
             (parsed['productivity_score'] as num?)?.toInt().clamp(0, 100),
@@ -315,7 +292,7 @@ class OpenAiCompatibleProvider implements AiService {
         recommendedDurationMinutes:
             (parsed['recommended_duration_minutes'] as num?)?.toInt() ?? 25,
         trendDirection: parsed['trend_direction'] as String? ?? 'stable',
-        behaviorSignals: signals,
+        behaviorSignals: input.observedBehaviorSignals,
       );
     } catch (_) {
       return _fallbackAnalysis(input);
@@ -370,6 +347,7 @@ class OpenAiCompatibleProvider implements AiService {
       totalFocusMinutes: input.totalMinutes,
       averageSessionMinutes: input.averageMinutes,
       summary: 'Analysis unavailable. Check your API key and try again.',
+      behaviorSignals: input.observedBehaviorSignals,
       recommendedDurationMinutes: 25,
       trendDirection: 'stable',
     );

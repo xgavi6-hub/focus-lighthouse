@@ -659,8 +659,10 @@ class FocusNotifier extends AsyncNotifier<FocusSessionEntity> {
     // Recording is optional and local. Never make a password exit, stop or
     // lock release wait for a reflection reason or history storage.
     if (interruption != null) {
-      unawaited(ref.read(focusInterruptionHistoryProvider.notifier)
-          .record(interruption).then((_) {}));
+      unawaited(bestEffort('Record optional focus interruption', () async {
+        await ref.read(focusInterruptionHistoryProvider.notifier)
+            .record(interruption);
+      }));
     }
     if (current.isActive) {
       final version = _version;

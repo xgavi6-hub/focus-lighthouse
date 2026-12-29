@@ -304,8 +304,8 @@ class MockAiService implements AiService {
 
     final sessions = input.recentSessions;
     if (sessions.isEmpty) {
-      return const AiAnalysisResult(
-        productivityScore: 0,
+      return AiAnalysisResult(
+        productivityScore: null,
         peakHours: [],
         completedCount: 0,
         totalFocusMinutes: 0,
@@ -314,7 +314,7 @@ class MockAiService implements AiService {
             'I don\'t have enough data to analyze your focus patterns yet. Complete 3-5 focus sessions and I\'ll start to see your rhythms.',
         recommendedDurationMinutes: 25,
         trendDirection: 'stable',
-        behaviorSignals: BehaviorSignals.empty,
+        behaviorSignals: input.observedBehaviorSignals,
       );
     }
 
@@ -349,6 +349,7 @@ class MockAiService implements AiService {
             : 'You completed $completed focus sessions totaling $totalMinutes minutes.',
         recommendedDurationMinutes: avgMinutes.round().clamp(15, 60),
         trendDirection: 'stable',
+        behaviorSignals: input.observedBehaviorSignals,
       );
     }
 
@@ -377,7 +378,9 @@ class MockAiService implements AiService {
             : 'stable';
 
     // ── Behavior signals ──
-    final signals = _computeBehaviorSignals(sessions, completed, abandoned);
+    final signals = _computeBehaviorSignals(
+      sessions, completed, abandoned, input.interruptionSummary?.recordedCount,
+    );
 
     // ── Recommended duration ──
     final recommended = avgMinutes > 0 ? (avgMinutes / 5).round() * 5 : 25;
@@ -414,6 +417,7 @@ class MockAiService implements AiService {
     List<FocusSessionSummary> sessions,
     int completed,
     int abandoned,
+    int? recordedInterruptions,
   ) {
     final detectedPatterns = <String>[];
 
@@ -511,7 +515,7 @@ class MockAiService implements AiService {
       peakProductivityWindow: peakWindow,
       procrastinationScore: procrastinationScore,
       burnoutRisk: burnoutRisk,
-      interruptionCount: abandoned,
+      interruptionCount: recordedInterruptions,
       focusEnduranceMinutes: focusEndurance,
       taskOverloadSeverity: overloadSeverity,
       detectedPatterns: detectedPatterns,

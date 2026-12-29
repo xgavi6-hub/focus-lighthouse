@@ -77,6 +77,17 @@ class AiAnalysisInput {
     this.interruptionSummary,
   });
 
+  /// Derive signals from the user's observed data, never from model estimates.
+  /// Completed sessions and voluntary interruption records are independent.
+  BehaviorSignals? get observedBehaviorSignals {
+    final count = interruptionSummary?.recordedCount;
+    if (completedCount == 0 && count == null) return null;
+    return BehaviorSignals(
+      interruptionCount: count,
+      focusEnduranceMinutes: averageMinutes,
+    );
+  }
+
   // Cancelled attempts are removed from local history. Completed sessions
   // provide a count, total and average but no denominator for a success rate.
   int get completedCount => recentSessions.where((s) => s.completed).length;
@@ -145,8 +156,8 @@ class BehaviorSignals {
   /// 0–1 score: higher = higher burnout risk.
   final double burnoutRisk;
 
-  /// Number of abandoned or incomplete sessions in the period.
-  final int interruptionCount;
+  /// Observed interruption count, or null when not recorded.
+  final int? interruptionCount;
 
   /// Average minutes of sustained focus (completed sessions only).
   final double focusEnduranceMinutes;
@@ -161,7 +172,7 @@ class BehaviorSignals {
     this.peakProductivityWindow,
     this.procrastinationScore = 0,
     this.burnoutRisk = 0,
-    this.interruptionCount = 0,
+    this.interruptionCount,
     this.focusEnduranceMinutes = 0,
     this.taskOverloadSeverity = 'low',
     this.detectedPatterns = const [],
