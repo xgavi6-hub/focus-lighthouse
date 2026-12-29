@@ -94,7 +94,7 @@ class DailyFocusGoalCard extends ConsumerWidget {
     final notifier = ref.read(dailyFocusGoalProvider.notifier);
     final result = await showDialog<int>(
       context: context,
-      builder: (_) => _GoalDialog(loc: loc, target: target),
+      builder: (_) => _GoalDialog(loc: loc, target: target, owner: account),
     );
     if (result == null || !context.mounted || !account.active) return;
     try {
@@ -109,17 +109,19 @@ class DailyFocusGoalCard extends ConsumerWidget {
   }
 }
 
-class _GoalDialog extends StatefulWidget {
+class _GoalDialog extends ConsumerStatefulWidget {
   final AppLocalizations loc;
   final int? target;
 
-  const _GoalDialog({required this.loc, this.target});
+  final AccountSession owner;
+
+  const _GoalDialog({required this.loc, this.target, required this.owner});
 
   @override
-  State<_GoalDialog> createState() => _GoalDialogState();
+  ConsumerState<_GoalDialog> createState() => _GoalDialogState();
 }
 
-class _GoalDialogState extends State<_GoalDialog> {
+class _GoalDialogState extends ConsumerState<_GoalDialog> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _controller;
 
@@ -142,6 +144,19 @@ class _GoalDialogState extends State<_GoalDialog> {
 
   @override
   Widget build(BuildContext context) {
+    // The sheet belongs to its opening sign-in, not whoever is signed in
+    // next. Hide the previous account’s value immediately, even when this
+    // dialog route remains mounted after the page underneath is replaced.
+    if (!identical(ref.watch(accountSessionProvider), widget.owner) ||
+        !widget.owner.active) {
+      final route = ModalRoute.of(context);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && route != null && route.isActive) {
+          route.navigator?.removeRoute(route);
+        }
+      });
+      return const SizedBox.shrink();
+    }
     final loc = widget.loc;
     return AlertDialog(
       title: Text(loc.dailyFocusGoal),

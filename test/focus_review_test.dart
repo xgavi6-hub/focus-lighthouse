@@ -312,6 +312,46 @@ void main() {
     expect(find.text('No daily goal set.'), findsOneWidget);
   });
 
+  testWidgets('switching accounts dismisses the old unsaved goal dialog', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'account.A.daily_focus_goal_minutes': '75',
+      'account.B.daily_focus_goal_minutes': '45',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final uid = StateProvider((ref) => 'A');
+    final container = ProviderContainer(
+      overrides: [
+        currentUserIdProvider.overrideWith((ref) => ref.watch(uid)),
+        sharedPreferencesProvider.overrideWithValue(prefs),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(
+            body: DailyFocusGoalCard(
+              report: _report(),
+              loc: const AppLocalizations(AppLanguage.english),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    expect(find.text('75'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField), '90');
+    container.read(uid.notifier).state = 'B';
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(prefs.getString('account.A.daily_focus_goal_minutes'), '75');
+    expect(container.read(dailyFocusGoalProvider), 45);
+  });
+
   testWidgets('local weekly review works without configured AI', (
     tester,
   ) async {
