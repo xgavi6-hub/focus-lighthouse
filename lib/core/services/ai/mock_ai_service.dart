@@ -145,14 +145,18 @@ class MockAiService implements AiService {
     final count = previous.blocks.length;
     if (request.contains('shorter') || request.contains('缩短')) {
       final target = min(previous.totalMinutes, count * 2);
-      if (target > count) return jsonEncode([
-        {'action': 'increase_blocks', 'target_count': target},
-      ]);
+      if (target > count) {
+        return jsonEncode([
+          {'action': 'increase_blocks', 'target_count': target},
+        ]);
+      }
     }
     if (request.contains('longer') || request.contains('延长')) {
-      if (count > 1) return jsonEncode([
-        {'action': 'reduce_blocks', 'target_count': count - 1},
-      ]);
+      if (count > 1) {
+        return jsonEncode([
+          {'action': 'reduce_blocks', 'target_count': count - 1},
+        ]);
+      }
     }
     if (request.contains('even') || request.contains('均匀')) {
       return jsonEncode([{'action': 'redistribute', 'strategy': 'even'}]);
