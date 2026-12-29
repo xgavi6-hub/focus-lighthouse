@@ -20,6 +20,7 @@ class FocusPage extends ConsumerStatefulWidget {
   final int? initialDurationMinutes;
   final String? taskId;
   final bool isFocusSession;
+  final bool keepTaskOpen;
   final VoidCallback? onSessionEnded; // called when session completes/aborts
 
   const FocusPage({
@@ -28,6 +29,7 @@ class FocusPage extends ConsumerStatefulWidget {
     this.initialDurationMinutes,
     this.taskId,
     this.isFocusSession = true,
+    this.keepTaskOpen = false,
     this.onSessionEnded,
   });
 
@@ -49,6 +51,7 @@ class _FocusPageState extends ConsumerState<FocusPage> {
       durationMinutes: minutes,
       taskId: widget.taskId,
       isFocusSession: widget.isFocusSession,
+      keepTaskOpen: widget.keepTaskOpen,
     );
   }
 

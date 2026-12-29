@@ -17,6 +17,7 @@ class FocusSessionCollection {
     this.checkpointAt,
     this.completedAt,
     this.isFocusSession,
+    this.keepTaskOpen,
     this.pendingSync = false,
     required this.userId,
   });
@@ -46,6 +47,10 @@ class FocusSessionCollection {
   DateTime? completedAt;
 
   bool? isFocusSession;
+
+  /// Local checkpoint preference. Missing on legacy or cloud sessions;
+  /// only an explicit true suppresses automatic task completion.
+  bool? keepTaskOpen;
 
   late bool pendingSync;
 

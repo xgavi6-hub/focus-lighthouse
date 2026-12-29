@@ -348,6 +348,7 @@ class FocusNotifier extends AsyncNotifier<FocusSessionEntity> {
     String? taskId,
     int? durationMinutes,
     bool isFocusSession = true,
+    bool keepTaskOpen = false,
   }) async {
     final version = _version;
     if (!_current(version)) return;
@@ -393,6 +394,9 @@ class FocusNotifier extends AsyncNotifier<FocusSessionEntity> {
       timerStatus: TimerStatus.running,
       startedAt: now,
       isFocusSession: isFocusSession,
+      // Group Flow is still single-round per entry; plain timers are unchanged.
+      keepTaskOpen:
+          keepTaskOpen && taskId != null && isFocusSession && !flow.isActive,
     );
     _deadline = now.add(Duration(minutes: minutes));
     state = AsyncData(started);
