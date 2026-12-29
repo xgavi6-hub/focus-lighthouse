@@ -885,9 +885,7 @@ class FortressOverlayService : Service() {
         }
         val intent = try {
             // Revalidate an uninstall, changed launcher or Settings app.
-            if (AllowedAppCatalog.list(this).none { it.packageName == pkg }) null
-            else packageManager.getLaunchIntentForPackage(pkg)
-                ?.takeIf { it.component?.packageName == pkg }
+            AllowedAppCatalog.launchIntent(this, pkg)
         } catch (_: Exception) {
             null
         }
@@ -902,7 +900,6 @@ class FortressOverlayService : Service() {
         returnToLock()
         allowedGate = gate
         try {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             startActivity(intent)
         } catch (_: Exception) {
             returnToLock()

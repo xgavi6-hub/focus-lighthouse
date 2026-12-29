@@ -6,7 +6,6 @@ import 'package:focus_lighthouse/core/providers/settings_defaults.dart';
 import 'package:focus_lighthouse/core/services/platform/fortress_app_whitelist.dart';
 import 'package:focus_lighthouse/core/services/platform/fortress_platform_android.dart';
 import 'package:focus_lighthouse/core/services/platform/fortress_platform_provider.dart';
-import 'package:focus_lighthouse/core/storage/account_preferences.dart';
 import 'package:focus_lighthouse/features/fortress/presentation/pages/app_whitelist_page.dart';
 import 'package:focus_lighthouse/features/settings/presentation/providers/settings_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -153,5 +152,52 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('com.reader')));
     await tester.pumpAndSettle();
     expect(FortressAppWhitelist(preferences).load(), isEmpty);
+  });
+  testWidgets('without usage access a short screen can still select an app', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(640, 320);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 110);
+    addTearDown(tester.view.reset);
+    final prefs = await SharedPreferences.getInstance();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_channel, (call) async {
+      if (call.method == 'getInstalledApps') {
+        return [
+          {'packageName': 'com.reader', 'appName': 'Reader'},
+        ];
+      }
+      if (call.method == 'isUsageAccessGranted') return false;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(_channel, null));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          fortressPlatformProvider.overrideWithValue(FortressPlatformAndroid()),
+        ],
+        child: const MaterialApp(home: AppWhitelistPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byIcon(Icons.info_outline), findsOneWidget);
+    final reader = find.byKey(const ValueKey('com.reader'));
+    await tester.scrollUntilVisible(
+      reader,
+      80,
+      scrollable: find
+          .descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.tap(reader);
+    await tester.pumpAndSettle();
+    expect(FortressAppWhitelist(prefs).load(), ['com.reader']);
+    expect(tester.takeException(), isNull);
   });
 }
