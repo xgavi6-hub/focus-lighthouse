@@ -132,6 +132,8 @@ void main() {
         '半小时': 30,
         '两小时半': 150,
         '2h 30min': 150,
+        '2h 30mins': 150,
+        '两小时三十分': 150,
         '二十三分钟': 23,
         '总共90分钟，休息10分钟': 90,
       }.entries) {
@@ -144,6 +146,8 @@ void main() {
       expect(AiPlanCodec.parseTargetMinutes('休息10分钟'), isNull);
       expect(AiPlanCodec.parseTargetMinutes('每轮40分钟'), isNull);
       expect(AiPlanCodec.parseTargetMinutes('数学40分钟，英语20分钟'), isNull);
+      expect(AiPlanCodec.parseTargetMinutes('总结数学40分钟，英语20分钟'), isNull);
+      expect(AiPlanCodec.parseTargetMinutes('这门课目标90分'), isNull);
       expect(
         AiPlanCodec.parseTargetMinutes('缩短到30分钟', explicitTotalOnly: true),
         isNull,
@@ -391,6 +395,81 @@ void main() {
       expect(requests, 1);
     },
   );
+
+  test(
+    'JSON responses flagged as truncated are not accepted as completed plans',
+    () async {
+      final client = service(
+        MockClient(
+          (_) async => http.Response.bytes(
+            utf8.encode(
+              jsonEncode({
+                'choices': [
+                  {
+                    'message': {'content': generated},
+                    'finish_reason': 'length',
+                  },
+                ],
+              }),
+            ),
+            200,
+          ),
+        ),
+      );
+      addTearDown(client.close);
+      await expectLater(client.planTasks(input()), throwsFormatException);
+      final result = client.planTasksStream(input());
+      final done = expectLater(result.done, throwsFormatException);
+      await expectLater(
+        result.chunks,
+        emitsInOrder([emitsError(isA<FormatException>()), emitsDone]),
+      );
+      await done;
+    },
+  );
+
+  testWidgets('heartbeats cannot keep an empty request alive indefinitely', (
+    tester,
+  ) async {
+    final body = StreamController<List<int>>();
+    var aborted = false;
+    final client = OpenAiCompatibleProvider(
+      config: config,
+      promptBuilder: PromptBuilder(),
+      requestTimeout: const Duration(seconds: 3),
+      streamIdleTimeout: const Duration(seconds: 2),
+      httpClient: MockClient.streaming((request, _) async {
+        final abortable = request as http.AbortableRequest;
+        unawaited(
+          abortable.abortTrigger!.then((_) {
+            aborted = true;
+            return body.close();
+          }),
+        );
+        return http.StreamedResponse(
+          body.stream,
+          200,
+          headers: {'content-type': 'text/event-stream'},
+        );
+      }),
+    );
+    addTearDown(client.close);
+    final result = client.planTasksStream(input());
+    // Attach both subscribers before pumping virtual time.
+    final done = expectLater(result.done, throwsA(isA<TimeoutException>()));
+    final stream = expectLater(
+      result.chunks,
+      emitsInOrder([emitsError(isA<TimeoutException>()), emitsDone]),
+    );
+    await tester.pump();
+    for (int i = 0; i < 3; i++) {
+      body.add(utf8.encode(': keep-alive\n\n'));
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(aborted, isTrue);
+    await done;
+    await stream;
+  });
 
   test('malformed inner JSON error omits raw request secrets', () async {
     final client = service(MockClient((_) async => reply(config.apiKey)));
