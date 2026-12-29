@@ -71,6 +71,9 @@ class AiStreamingResponse<T> {
     required this.provider,
     required Stream<AiStreamingChunk> chunks,
   }) : chunks = chunks.asBroadcastStream() {
+    // Attach an error handler immediately; consumers may await done after
+    // observing a stream error. Their await still receives the same error.
+    _doneCompleter.future.ignore();
     // Auto-complete when the stream controller closes.
     // Uses broadcast stream so callers can also listen independently.
     this.chunks.listen(

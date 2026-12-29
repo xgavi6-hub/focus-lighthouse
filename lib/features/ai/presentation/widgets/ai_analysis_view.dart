@@ -76,7 +76,6 @@ class AiAnalysisView extends ConsumerWidget {
                     Expanded(
                       flex: 2,
                       child: _BurnoutCard(
-                        trend: analysis.trendDirection,
                         burnoutRisk: analysis.behaviorSignals?.burnoutRisk,
                       ),
                     ),
@@ -264,15 +263,11 @@ class _ScoreGauge extends StatelessWidget {
   }
 }
 
-/// Burnout risk card based on available behavior signals and trend.
+/// Burnout risk card based on available behavior signals only.
 class _BurnoutCard extends StatelessWidget {
-  final String trend;
   final double? burnoutRisk;
 
-  const _BurnoutCard({
-    required this.trend,
-    this.burnoutRisk,
-  });
+  const _BurnoutCard({this.burnoutRisk});
 
   String get _riskLabel {
     // Use the computed burnout risk from behavior signals if available
@@ -282,9 +277,8 @@ class _BurnoutCard extends StatelessWidget {
       if (burnoutRisk! >= 0.2) return 'Watch';
       return 'Low';
     }
-    // Fallback to heuristic
-    if (trend == 'declining') return 'Watch';
-    return 'Low';
+    // A change in completed timers alone cannot establish burnout.
+    return 'Unknown';
   }
 
   Color get _riskColor {
@@ -295,8 +289,10 @@ class _BurnoutCard extends StatelessWidget {
         return Colors.orange;
       case 'Watch':
         return Colors.amber;
-      default:
+      case 'Low':
         return Colors.green;
+      default:
+        return Colors.grey;
     }
   }
 
@@ -378,8 +374,10 @@ class _BurnoutCard extends StatelessWidget {
         return 'You\'re pushing hard. Consider shorter sessions and more breaks.';
       case 'Moderate':
         return 'Pace yourself. Quality over quantity.';
+      case 'Low':
+        return 'Recorded risk indicators are low.';
       default:
-        return 'You\'re in a sustainable rhythm. Keep it up.';
+        return 'Not enough evidence to estimate risk.';
     }
   }
 }
@@ -589,7 +587,7 @@ class _SuggestionsCard extends StatelessWidget {
         icon: Icons.schedule,
         title: 'Guard your $label slot',
         body:
-            'This is your most productive hour. Block it off for deep work and protect it from meetings.',
+            'This hour has the most recorded focus time. Try it for deep work if that timing still suits you.',
         color: Colors.green,
       ));
     }
@@ -780,34 +778,36 @@ class _BehaviorSignalsCard extends StatelessWidget {
                     label: 'Peak: ${_capitalize(signals.peakProductivityWindow!)}',
                     color: Colors.orange,
                   ),
-                _SignalChip(
-                  icon: _procrastinationIcon(signals.procrastinationScore),
-                  label: _procrastinationLabel(signals.procrastinationScore),
-                  color: _procrastinationColor(signals.procrastinationScore),
-                ),
+                if (signals.procrastinationScore != null)
+                  _SignalChip(
+                    icon: _procrastinationIcon(signals.procrastinationScore!),
+                    label: _procrastinationLabel(signals.procrastinationScore!),
+                    color: _procrastinationColor(signals.procrastinationScore!),
+                  ),
                 _SignalChip(
                   icon: Icons.timer_outlined,
                   label:
                       'Endurance: ${signals.focusEnduranceMinutes.toStringAsFixed(0)} min',
                   color: theme.colorScheme.primary,
                 ),
-                if (signals.interruptionCount > 0)
+                if (signals.interruptionCount != null)
                   _SignalChip(
                     icon: Icons.warning_amber_rounded,
                     label: '${signals.interruptionCount} interruptions',
-                    color: signals.interruptionCount > 3
+                    color: signals.interruptionCount! > 3
                         ? Colors.red
                         : Colors.orange,
                   ),
-                _SignalChip(
-                  icon: Icons.inbox_outlined,
-                  label: 'Load: ${signals.taskOverloadSeverity}',
-                  color: signals.taskOverloadSeverity == 'high'
-                      ? Colors.red
-                      : signals.taskOverloadSeverity == 'medium'
-                          ? Colors.orange
-                          : Colors.green,
-                ),
+                if (signals.taskOverloadSeverity != null)
+                  _SignalChip(
+                    icon: Icons.inbox_outlined,
+                    label: 'Load: ${signals.taskOverloadSeverity}',
+                    color: signals.taskOverloadSeverity == 'high'
+                        ? Colors.red
+                        : signals.taskOverloadSeverity == 'medium'
+                            ? Colors.orange
+                            : Colors.green,
+                  ),
               ],
             ),
 

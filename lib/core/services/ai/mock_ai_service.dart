@@ -6,6 +6,7 @@ import 'package:focus_lighthouse/core/domain/entities/ai_insight.dart';
 import 'package:focus_lighthouse/core/domain/entities/ai_planning_input.dart';
 import 'package:focus_lighthouse/core/domain/entities/ai_planning_output.dart';
 import 'package:focus_lighthouse/core/services/ai/ai_service.dart';
+import 'package:focus_lighthouse/core/services/ai/ai_plan_codec.dart';
 import 'package:focus_lighthouse/core/services/ai/ai_streaming_response.dart';
 
 /// Rule-based mock implementation of [AiService].
@@ -25,6 +26,12 @@ class MockAiService implements AiService {
   @override
   Future<List<AiPlanningOutput>> planTasks(AiPlanningInput input) async {
     await Future.delayed(const Duration(milliseconds: 800));
+
+    if (input.mode == PlanMode.refine) {
+      final previous = AiPlanCodec.parse(input.currentPlan ?? '');
+      return [AiPlanCodec.refine(previous, _mockRefineActions(input),
+          targetMinutes: input.targetMinutes)];
+    }
 
     // Parse user input into tasks if provided, even when pendingTasks is empty.
     var tasks = List<PlanningTask>.from(input.pendingTasks);
@@ -64,82 +71,38 @@ class MockAiService implements AiService {
       });
 
     final blocks = <PlannedBlock>[];
-    final taskCount = sorted.length;
-    int remaining = input.targetMinutes ??
-        (taskCount > 0 ? min(taskCount * 45, 240) : 60);
+    // Without a target, estimate from actual work. A rest never consumes the
+    // focus budget, nor does it become an independent task in the plan.
+    final estimated = sorted.fold<int>(0, (sum, task) =>
+        sum + (task.estimatedDurationMinutes ?? typicalDuration).clamp(1, 180));
+    final budget = input.targetMinutes ?? estimated.clamp(1, AiPlanCodec.maxPlanMinutes);
+    if (budget <= 0 || budget > AiPlanCodec.maxPlanMinutes) {
+      throw const FormatException('Invalid focus budget.');
+    }
+    int remaining = budget;
     final isMorning = input.currentHour >= 6 && input.currentHour < 12;
     final isAfternoon = input.currentHour >= 12 && input.currentHour < 17;
-
-    for (int i = 0; i < sorted.length; i++) {
+    final maxBlock = typicalDuration.clamp(1, 60);
+    for (int i = 0; i < sorted.length && remaining > 0; i++) {
       final task = sorted[i];
-      final taskDuration = task.estimatedDurationMinutes ?? typicalDuration;
-
-      // Deep work splitting: if task > 45 min, split into blocks
-      if (taskDuration > 45 && remaining >= typicalDuration * 2) {
-        int splitRemaining = min(taskDuration, remaining);
-        int splitCount = 0;
-        while (splitRemaining >= typicalDuration && splitCount < 3) {
-          final blockLabel = splitCount == 0
-              ? task.title
-              : '${task.title} (part ${splitCount + 1})';
-          blocks.add(PlannedBlock(
-            label: blockLabel,
-            durationMinutes: typicalDuration,
-            taskId: task.id,
-            rationale: splitCount == 0
-                ? _coachingRationale(task, isMorning, isAfternoon, true)
-                : 'Continuing this deep work — you\'re in the zone. A short recovery break follows.',
-          ));
-          splitRemaining -= typicalDuration;
-          remaining -= typicalDuration;
-          splitCount++;
-
-          // Recovery break after high-intensity split
-          if (splitRemaining >= typicalDuration && remaining >= 10) {
-            blocks.add(const PlannedBlock(
-              label: 'Recovery Break',
-              durationMinutes: 10,
-              rationale:
-                  'Step away from the screen. Stand up, stretch, drink water. Your next block will be sharper for it.',
-            ));
-            remaining -= 10;
-          }
-        }
-        continue;
-      }
-
-      final int effectiveDuration = min(taskDuration, remaining);
-      if (effectiveDuration <= 0) break;
-
-      blocks.add(PlannedBlock(
-        label: task.title,
-        durationMinutes: effectiveDuration,
-        taskId: task.id,
-        rationale: _coachingRationale(task, isMorning, isAfternoon, false),
-      ));
-
-      remaining -= effectiveDuration;
-
-      // Recovery break after high-intensity blocks
-      if (task.priority >= 2 && effectiveDuration >= 25 && remaining >= 10) {
-        blocks.add(const PlannedBlock(
-          label: 'Recovery Break',
-          durationMinutes: 10,
-          rationale:
-              'You just tackled something important. Take a real break — step away, breathe, reset.',
+      final planned = i == sorted.length - 1
+          ? remaining
+          : min(remaining, (task.estimatedDurationMinutes ?? typicalDuration).clamp(1, 180));
+      var taskRemaining = planned;
+      var part = 1;
+      while (taskRemaining > 0) {
+        final focus = min(taskRemaining, maxBlock);
+        blocks.add(PlannedBlock(
+          label: planned <= maxBlock ? task.title : '${task.title} (part $part)',
+          durationMinutes: focus,
+          breakMinutes: task.priority >= 2 && focus >= 25 ? 10 : 5,
+          taskId: task.id,
+          rationale: _coachingRationale(task, isMorning, isAfternoon, part > 1),
         ));
-        remaining -= 10;
-      } else if (remaining >= 5 && i < sorted.length - 1) {
-        // Standard break between tasks
-        blocks.add(const PlannedBlock(
-          label: 'Short Break',
-          durationMinutes: 5,
-          rationale: 'Quick reset. Stand up, look away from the screen, grab water.',
-        ));
-        remaining -= 5;
+        taskRemaining -= focus;
+        remaining -= focus;
+        part++;
       }
-
-      if (remaining <= 0) break;
     }
 
     // Strategy label
@@ -163,19 +126,6 @@ class MockAiService implements AiService {
     final totalMinutes =
         blocks.fold<int>(0, (sum, b) => sum + b.durationMinutes);
 
-    // Add hydration/stretch reminder for long plans
-    if (totalMinutes > 120) {
-      blocks.insert(
-        blocks.length ~/ 2,
-        const PlannedBlock(
-          label: 'Stretch & Hydrate',
-          durationMinutes: 5,
-          rationale:
-              'You\'ve been focusing for a while. Stand up, stretch your shoulders, drink a full glass of water.',
-        ),
-      );
-    }
-
     return [
       AiPlanningOutput(
         blocks: blocks,
@@ -185,6 +135,29 @@ class MockAiService implements AiService {
         confidence: 0.85,
       ),
     ];
+  }
+
+  String _mockRefineActions(AiPlanningInput input) {
+    // An offline, deterministic mock is not a natural-language model. Support
+    // only narrow, recognizable refinements; surface an error otherwise.
+    final request = (input.userInput ?? '').toLowerCase();
+    final previous = AiPlanCodec.parse(input.currentPlan ?? '');
+    final count = previous.blocks.length;
+    if (request.contains('shorter') || request.contains('缩短')) {
+      final target = min(previous.totalMinutes, count * 2);
+      if (target > count) return jsonEncode([
+        {'action': 'increase_blocks', 'target_count': target},
+      ]);
+    }
+    if (request.contains('longer') || request.contains('延长')) {
+      if (count > 1) return jsonEncode([
+        {'action': 'reduce_blocks', 'target_count': count - 1},
+      ]);
+    }
+    if (request.contains('even') || request.contains('均匀')) {
+      return jsonEncode([{'action': 'redistribute', 'strategy': 'even'}]);
+    }
+    throw const FormatException('Refinement not supported by offline mock.');
   }
 
   /// Parse free-text user input into [PlanningTask] items.
@@ -305,7 +278,7 @@ class MockAiService implements AiService {
     final sessions = input.recentSessions;
     if (sessions.isEmpty) {
       return const AiAnalysisResult(
-        productivityScore: 0,
+        productivityScore: null,
         peakHours: [],
         completedCount: 0,
         totalFocusMinutes: 0,
@@ -314,7 +287,6 @@ class MockAiService implements AiService {
             'I don\'t have enough data to analyze your focus patterns yet. Complete 3-5 focus sessions and I\'ll start to see your rhythms.',
         recommendedDurationMinutes: 25,
         trendDirection: 'stable',
-        behaviorSignals: BehaviorSignals.empty,
       );
     }
 
@@ -585,7 +557,7 @@ class MockAiService implements AiService {
     }
 
     // Burnout flag
-    if (signals.burnoutRisk > 0.4) {
+    if ((signals.burnoutRisk ?? 0) > 0.4) {
       parts.add(
           'I\'m seeing some signs of fatigue — your recent completion rate is trending down. '
           'A lighter day or two might actually help you come back stronger.');
@@ -824,7 +796,7 @@ class MockAiService implements AiService {
     return _mockStream<AiPlanningOutput>(
       requestId: 'mock_plan_${DateTime.now().millisecondsSinceEpoch}',
       provider: 'mock',
-      fn: () => planTasks(input),
+      fn: () async => input.mode == PlanMode.refine ? _mockRefineActions(input) : await planTasks(input),
     );
   }
 
@@ -862,6 +834,7 @@ class MockAiService implements AiService {
       chunks: controller.stream,
     );
 
+    response.onCancel = () => unawaited(controller.close());
     fn().then((result) {
       if (!controller.isClosed) {
         final text = _serializeResult(result);
@@ -879,21 +852,7 @@ class MockAiService implements AiService {
 
   String _serializeResult(Object result) {
     if (result is List<AiPlanningOutput>) {
-      final blocks = result
-          .expand((p) => p.blocks)
-          .map((b) => {
-                'label': b.label,
-                'duration_minutes': b.durationMinutes,
-                if (b.taskId != null) 'task_id': b.taskId,
-                'rationale': b.rationale,
-              })
-          .toList();
-      return jsonEncode({
-        'blocks': blocks,
-        'taskSummary': result.firstOrNull?.taskSummary ?? '',
-        'strategy': result.firstOrNull?.strategy.join(', ') ?? 'priority-first',
-        'confidence': result.firstOrNull?.confidence ?? 0.85,
-      });
+      return AiPlanCodec.encode(result.firstOrNull ?? AiPlanningOutput.empty());
     }
     if (result is AiAnalysisResult) {
       final signals = result.behaviorSignals;
