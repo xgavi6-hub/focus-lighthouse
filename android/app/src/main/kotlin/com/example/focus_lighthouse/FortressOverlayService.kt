@@ -1,11 +1,13 @@
 package com.example.focus_lighthouse
 
 import android.app.Notification
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.app.usage.UsageStatsManager
+import android.app.usage.UsageEvents
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -20,8 +22,8 @@ import android.os.CountDownTimer
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
-import android.provider.Settings
 import android.text.InputType
 import android.util.Log
 import android.view.Gravity
@@ -32,6 +34,8 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.ScrollView
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import io.flutter.plugin.common.EventChannel
 
@@ -54,7 +58,9 @@ class FortressOverlayService : Service() {
     private var timerText: TextView? = null
     private var remainingSeconds: Int = 0
     private var foregroundChecker: Handler? = null
-    private var hideRequested = false
+    private var allowedGate: AllowedAppGate? = null
+    private var allowedAppsCard: View? = null
+    private var allowedAppsButton: Button? = null
     private var isBreakMode = false
     private var pauseButton: Button? = null
 
@@ -82,6 +88,7 @@ class FortressOverlayService : Service() {
         private const val KEY_EXIT_DAY = "exitDay" // yyyyMMdd
         private const val MAX_EXITS_PER_DAY = 3
         private const val TAG_PROGRESS = 0x7F010001
+        private const val ACTION_RETURN_TO_LOCK = "com.example.focus_lighthouse.RETURN_TO_LOCK"
 
         private var timerSink: EventChannel.EventSink? = null
         private var endedSink: EventChannel.EventSink? = null
@@ -128,7 +135,7 @@ class FortressOverlayService : Service() {
             // All calls run on the main thread. Register only accepted starts.
             generation = token
             latest = request
-            Companion.whitelist = whitelist
+            Companion.whitelist = if (request.isBreak) emptyList() else whitelist.toList()
         }
 
         fun stop(context: Context, isBreak: Boolean) {
@@ -161,6 +168,16 @@ class FortressOverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val next = latest
+        if (intent?.action == ACTION_RETURN_TO_LOCK) {
+            if (next != null && request === next && !isBreakMode &&
+                intent.getLongExtra("requestId", -1) == generation
+            ) {
+                returnToLock()
+            } else if (next == null) {
+                stopSelf(startId)
+            }
+            return START_NOT_STICKY
+        }
         if (intent == null || next == null) {
             stopSelf(startId)
             return START_NOT_STICKY
@@ -171,12 +188,13 @@ class FortressOverlayService : Service() {
             activeService = java.lang.ref.WeakReference(this)
             tickHandler.removeCallbacks(tick)
             exStepTimer?.cancel()
-            foregroundChecker?.removeCallbacksAndMessages(null)
+            returnToLock()
             removeOverlay()
             pauseButton = null
+            allowedAppsButton = null
+            allowedAppsCard = null
             timerText = null
             statusText = null
-            hideRequested = false
             request = next
             isBreakMode = next.isBreak
             next.countdown.update(SystemClock.elapsedRealtime())
@@ -192,7 +210,6 @@ class FortressOverlayService : Service() {
 
             if (!isBreakMode && remainingSeconds > 0) {
                 createOverlay()
-                startForegroundAppChecker()
             }
             renderCountdown()
         } catch (e: Exception) {
@@ -205,7 +222,7 @@ class FortressOverlayService : Service() {
     override fun onDestroy() {
         tickHandler.removeCallbacks(tick)
         exStepTimer?.cancel()
-        foregroundChecker?.removeCallbacksAndMessages(null)
+        returnToLock()
         removeOverlay()
         if (request === latest) latest = null
         if (activeService?.get() === this) {
@@ -247,7 +264,15 @@ class FortressOverlayService : Service() {
         val largeIcon = BitmapFactory.decodeResource(resources, R.drawable.ic_notification)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(loc("专注锁屏中", "Fortress Active"))
-            .setContentText(loc("专注会话进行中", "Focus session in progress"))
+            .setContentText(loc("专注会话进行中 · 点击返回锁屏", "Focus in progress · tap to return"))
+            .setContentIntent(PendingIntent.getService(
+                this, NOTIFICATION_ID,
+                Intent(this, FortressOverlayService::class.java).apply {
+                    action = ACTION_RETURN_TO_LOCK
+                    putExtra("requestId", generation)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            ))
             .setSmallIcon(R.drawable.ic_notification)
             .setLargeIcon(largeIcon)
             .setOngoing(true)
@@ -274,11 +299,16 @@ class FortressOverlayService : Service() {
         }
 
         // ── LOCKED state: match Flutter 30s overlay style ──
-        normalCard = LinearLayout(ctx).apply {
+        val normalContent = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            visibility = View.VISIBLE
             setPadding(0, 0, 0, 0)
+        }
+        // Keep password exit and pause reachable on shorter displays when the
+        // additional allowed-app button is present.
+        normalCard = ScrollView(ctx).apply {
+            isFillViewport = true
+            addView(normalContent)
         }
 
         // "专注中" label — like Flutter's "DEEP FOCUS"
@@ -289,7 +319,7 @@ class FortressOverlayService : Service() {
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, 16)
         }
-        (normalCard as LinearLayout).addView(statusText!!)
+        normalContent.addView(statusText!!)
 
         // Giant countdown — monospace gold, matching Flutter
         timerText = TextView(ctx).apply {
@@ -308,7 +338,7 @@ class FortressOverlayService : Service() {
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, 12)
         }
-        (normalCard as LinearLayout).addView(timerText!!)
+        normalContent.addView(timerText!!)
 
         // Thin progress bar — like Flutter's LinearProgressIndicator
         val progressBar = android.widget.ProgressBar(
@@ -322,7 +352,7 @@ class FortressOverlayService : Service() {
             }
         }
         timerText?.setTag(TAG_PROGRESS, progressBar)
-        (normalCard as LinearLayout).addView(progressBar)
+        normalContent.addView(progressBar)
 
         // Subtle sub-text
         val subText = TextView(ctx).apply {
@@ -331,7 +361,7 @@ class FortressOverlayService : Service() {
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, 64)
         }
-        (normalCard as LinearLayout).addView(subText)
+        normalContent.addView(subText)
 
         if (request?.canPause == true) {
             val button = Button(ctx).apply {
@@ -345,7 +375,20 @@ class FortressOverlayService : Service() {
                 }
             }
             pauseButton = button
-            (normalCard as LinearLayout).addView(button)
+            normalContent.addView(button)
+        }
+
+        // The overlay itself is the only entry point granting a temporary
+        // exception. Simply opening a whitelisted app via Android recents
+        // does not hide the overlay.
+        if (Companion.whitelist.isNotEmpty()) {
+            val button = Button(ctx).apply {
+                text = loc("允许的应用", "Allowed apps")
+                isEnabled = !isPaused
+                setOnClickListener { showAllowedApps() }
+            }
+            allowedAppsButton = button
+            normalContent.addView(button)
         }
 
         // Minimal exit button at bottom
@@ -357,7 +400,7 @@ class FortressOverlayService : Service() {
             setPadding(40, 10, 40, 10)
             setOnClickListener { enterExitFlow() }
         }
-        (normalCard as LinearLayout).addView(exitBtn)
+        normalContent.addView(exitBtn)
         root.addView(normalCard)
 
         // ── Exit step 1 card ──
@@ -391,6 +434,10 @@ class FortressOverlayService : Service() {
         exCard3?.visibility = View.GONE
         root.addView(exCard3!!)
 
+        allowedAppsCard = buildAllowedAppsCard(ctx).also {
+            it.visibility = View.GONE
+            root.addView(it)
+        }
         overlayView = root
 
         val params = WindowManager.LayoutParams(
@@ -559,6 +606,7 @@ class FortressOverlayService : Service() {
         exCard2?.clearAnimation()
         exCard3?.visibility = View.GONE
         exCard3?.clearAnimation()
+        allowedAppsCard?.visibility = View.GONE
 
         val card = when (state) {
             "EXIT_1" -> exCard1
@@ -671,6 +719,7 @@ class FortressOverlayService : Service() {
         exCard1?.visibility = View.GONE
         exCard2?.visibility = View.GONE
         exCard3?.visibility = View.GONE
+        allowedAppsCard?.visibility = View.GONE
     }
 
     private fun verifyPassword() {
@@ -698,7 +747,7 @@ class FortressOverlayService : Service() {
         allowKeyboardFocus(false)
         exStepTimer?.cancel()
         tickHandler.removeCallbacks(tick)
-        foregroundChecker?.removeCallbacksAndMessages(null)
+        returnToLock()
 
         // Increment daily exit count
         val today = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
@@ -742,6 +791,9 @@ class FortressOverlayService : Service() {
         bar?.progress = remainingSeconds
         statusText?.text = if (timer.isPaused) loc("已暂停", "PAUSED") else loc("专注中", "DEEP FOCUS")
         pauseButton?.text = if (timer.isPaused) loc("继续", "Resume") else loc("暂停", "Pause")
+        allowedAppsButton?.isEnabled = !timer.isPaused
+        if (timer.isPaused && allowedGate != null) returnToLock()
+        if (timer.isPaused && exState == "APPS") resetToLocked()
         if (remainingSeconds == 0) {
             latest = null
             Companion.timerSink?.success(current.event(0))
@@ -753,50 +805,197 @@ class FortressOverlayService : Service() {
         timer.nextTickMillis?.let { tickHandler.postDelayed(tick, it) }
     }
 
-    // ── Foreground app detection (UsageStatsManager) ──
+    // ── Explicit allowed-app launch ──
 
-    private fun startForegroundAppChecker() {
-        if (Companion.whitelist.isEmpty()) {
+    private fun buildAllowedAppsCard(ctx: Context): View {
+        val layout = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            val pad = (16 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad * 3, pad, pad * 2)
+        }
+        layout.addView(TextView(ctx).apply {
+            text = loc("选择允许的应用", "Open an allowed app")
+            textSize = 22f
+            setTextColor(Color.WHITE)
+        })
+        layout.addView(TextView(ctx).apply {
+            text = loc("专注计时将继续；切出应用即返回锁屏。",
+                "Focus continues. Leaving the app restores the lock.")
+            setTextColor(Color.LTGRAY)
+            gravity = Gravity.CENTER
+        })
+        val scroll = ScrollView(ctx)
+        val list = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        scroll.addView(list)
+        layout.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f,
+        ))
+        layout.addView(Button(ctx).apply {
+            text = loc("返回专注", "Back to focus")
+            setOnClickListener { resetToLocked() }
+        })
+        scroll.tag = "allowedAppsList"
+        return layout
+    }
+
+    private fun showAllowedApps() {
+        if (request !== latest || isPaused || exState != "LOCKED" ||
+            remainingSeconds <= 0 || isBreakMode) return
+        if (!AllowedAppCatalog.usageAccessGranted(this)) {
+            message(loc("请在下次专注前授予使用情况访问权限。",
+                "Grant usage access in Settings before your next focus."))
             return
         }
+        val selected = Companion.whitelist.toSet()
+        val apps = try {
+            AllowedAppCatalog.list(this).filter { it.packageName in selected }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val scroll = findViewByTag("allowedAppsList") as? ScrollView ?: return
+        val list = scroll.getChildAt(0) as? LinearLayout ?: return
+        list.removeAllViews()
+        val duplicateNames = apps.groupingBy { it.appName }.eachCount()
+        for (app in apps) {
+            list.addView(Button(this).apply {
+                text = if ((duplicateNames[app.appName] ?: 0) > 1)
+                    app.appName + "\n" + app.packageName else app.appName
+                contentDescription = app.appName + " (" + app.packageName + ")"
+                setOnClickListener { launchAllowedApp(app.packageName) }
+            })
+        }
+        if (apps.isEmpty()) list.addView(TextView(this).apply {
+            text = loc("没有可打开的应用", "No selected apps are available")
+            setTextColor(Color.LTGRAY)
+        })
+        exState = "APPS"
+        normalCard?.visibility = View.GONE
+        allowedAppsCard?.visibility = View.VISIBLE
+    }
 
-        foregroundChecker = Handler(Looper.getMainLooper())
-        val usm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
-            getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
-        } else null
-
-        if (usm == null) {
+    private fun launchAllowedApp(pkg: String) {
+        if (request !== latest || isPaused || exState != "APPS" ||
+            remainingSeconds <= 0 || isBreakMode || pkg !in Companion.whitelist ||
+            !AllowedAppCatalog.usageAccessGranted(this)) {
+            resetToLocked()
             return
         }
+        val intent = try {
+            // Revalidate an uninstall, changed launcher or Settings app.
+            if (AllowedAppCatalog.list(this).none { it.packageName == pkg }) null
+            else packageManager.getLaunchIntentForPackage(pkg)
+                ?.takeIf { it.component?.packageName == pkg }
+        } catch (_: Exception) {
+            null
+        }
+        resetToLocked()
+        if (intent == null) {
+            message(loc("无法打开此应用", "Unable to open this app"))
+            return
+        }
+        val launchWall = System.currentTimeMillis()
+        val launchElapsed = SystemClock.elapsedRealtime()
+        val gate = AllowedAppGate(pkg, launchWall, launchElapsed)
+        returnToLock()
+        allowedGate = gate
+        try {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+        } catch (_: Exception) {
+            returnToLock()
+            message(loc("无法打开此应用", "Unable to open this app"))
+            return
+        }
+        // Keep the overlay attached and visible until the explicitly launched
+        // package emits a new foreground event. Merely being the last-used
+        // package (aggregate UsageStats) can never grant access.
+        monitorAllowedApp(gate, launchWall, launchElapsed)
+    }
 
-        val checkRunnable = object : Runnable {
+    @Suppress("DEPRECATION")
+    private fun monitorAllowedApp(gate: AllowedAppGate, launchWall: Long, launchElapsed: Long) {
+        val handler = Handler(Looper.getMainLooper())
+        foregroundChecker = handler
+        var latestEventTime = launchWall
+        val eventsAtLatestTime = mutableSetOf<Triple<String?, String?, Int>>()
+        var confirmed = false
+        val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+        val power = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        val poll = object : Runnable {
             override fun run() {
-                val now = System.currentTimeMillis()
-                val foregroundPkg = try {
-                    // Query the last 5 seconds of usage to find the foreground app.
-                    val stats = usm.queryUsageStats(
-                        UsageStatsManager.INTERVAL_DAILY,
-                        now - 5000, now
-                    )
-                    stats.maxByOrNull { it.lastTimeUsed }?.packageName
-                } catch (e: Exception) {
-                    Log.w(TAG, "Foreground app check unavailable")
-                    null
+                if (gate !== allowedGate) return
+                val elapsed = SystemClock.elapsedRealtime()
+                val wall = System.currentTimeMillis()
+                // A wall clock jump invalidates UsageEvents' timestamps.
+                val clockChanged = kotlin.math.abs((wall - launchWall) - (elapsed - launchElapsed)) > 2_000
+                if (request !== latest || isPaused || remainingSeconds <= 0 ||
+                    usm == null || power?.isInteractive != true || keyguard?.isKeyguardLocked != false ||
+                    clockChanged || !AllowedAppCatalog.usageAccessGranted(this@FortressOverlayService)
+                ) {
+                    returnToLock()
+                    return
                 }
-
-                val inWhitelist = foregroundPkg != null && Companion.whitelist.contains(foregroundPkg)
-
-                if (inWhitelist && !hideRequested) {
-                    hideRequested = true
-                    overlayView?.visibility = View.GONE
-                } else if (!inWhitelist && hideRequested) {
-                    hideRequested = false
-                    overlayView?.visibility = View.VISIBLE
+                try {
+                    val events = usm.queryEvents(latestEventTime, wall + 1)
+                    if (events == null) {
+                        returnToLock()
+                        return
+                    }
+                    val event = UsageEvents.Event()
+                    while (events.hasNextEvent()) {
+                        if (!events.getNextEvent(event)) break
+                        if (event.timeStamp < latestEventTime) continue
+                        if (event.timeStamp > latestEventTime) {
+                            latestEventTime = event.timeStamp
+                            eventsAtLatestTime.clear()
+                        }
+                        val key = Triple(event.packageName, event.className, event.eventType)
+                        if (!eventsAtLatestTime.add(key)) continue
+                        val signal = when (event.eventType) {
+                            UsageEvents.Event.MOVE_TO_FOREGROUND -> AllowedAppGate.Signal.RESUMED
+                            UsageEvents.Event.MOVE_TO_BACKGROUND -> AllowedAppGate.Signal.PAUSED
+                            UsageEvents.Event.SCREEN_NON_INTERACTIVE,
+                            UsageEvents.Event.KEYGUARD_SHOWN -> AllowedAppGate.Signal.SCREEN_OFF
+                            else -> null
+                        }
+                        if (signal != null) gate.observe(
+                            signal, event.packageName, event.timeStamp, elapsed,
+                        )
+                        if (gate.revoked) break
+                    }
+                    gate.expire(elapsed)
+                    if (gate.revoked) {
+                        returnToLock()
+                        if (!confirmed) message(loc("无法确认应用已打开，已保持锁屏。",
+                            "Could not confirm the app opened. The focus lock stays on."))
+                        return
+                    }
+                    confirmed = confirmed || gate.foreground
+                    overlayView?.visibility = if (gate.foreground) View.GONE else View.VISIBLE
+                    handler.postDelayed(this, 250)
+                } catch (_: Exception) {
+                    // Permission revocation or an unavailable event stream
+                    // should not leave the overlay hidden.
+                    returnToLock()
                 }
-
-                foregroundChecker?.postDelayed(this, 500)
             }
         }
-        foregroundChecker?.post(checkRunnable)
+        handler.post(poll)
+    }
+
+    private fun returnToLock() {
+        allowedGate?.revoke()
+        allowedGate = null
+        foregroundChecker?.removeCallbacksAndMessages(null)
+        foregroundChecker = null
+        overlayView?.visibility = View.VISIBLE
+    }
+
+    private fun message(text: String) {
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     }
 }

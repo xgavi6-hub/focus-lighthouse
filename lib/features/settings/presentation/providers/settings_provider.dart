@@ -78,6 +78,7 @@ class SettingsNotifier extends AsyncNotifier<SettingsEntity> {
           soundEnabled: s.soundEnabled,
           notificationsEnabled: s.notificationsEnabled,
           hasCompletedOnboarding: s.hasCompletedOnboarding,
+          fortressWhitelistEnabled: s.fortressWhitelistEnabled,
         );
   }
 
