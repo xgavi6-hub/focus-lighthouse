@@ -27,8 +27,9 @@ class AiPlanCodec {
         RegExp(
           r'休息|每轮|每次|每组|每个|break|per block|\beach\b',
           caseSensitive: false,
-        ).hasMatch(source))
+        ).hasMatch(source)) {
       return null;
+    }
 
     const n = r'(?:\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百]+)';
     const hours = r'(?:小时|hours?|hrs?|h(?![a-z]))';
@@ -49,8 +50,9 @@ class AiPlanCodec {
         RegExp(
           r'休息|每轮|每次|break|per block',
           caseSensitive: false,
-        ).hasMatch(source.substring(0, match.start)))
+        ).hasMatch(source.substring(0, match.start))) {
       return null;
+    }
     final h = _number(match.namedGroup('h'));
     final m = _number(match.namedGroup('m') ?? match.namedGroup('onlym'));
     final half =
@@ -263,8 +265,9 @@ class AiPlanCodec {
           while (blocks.length < count) {
             var index = 0;
             for (var i = 1; i < blocks.length; i++) {
-              if (blocks[i].durationMinutes > blocks[index].durationMinutes)
+              if (blocks[i].durationMinutes > blocks[index].durationMinutes) {
                 index = i;
+              }
             }
             final original = blocks[index];
             if (original.durationMinutes < 2) {
@@ -364,8 +367,9 @@ class AiPlanCodec {
       var bestScore = -double.infinity;
       for (var i = 0; i < minutes.length; i++) {
         if (diff > 0 && minutes[i] == maxFocusMinutes ||
-            diff < 0 && minutes[i] == 1)
+            diff < 0 && minutes[i] == 1) {
           continue;
+        }
         final score = diff > 0 ? ideal[i] - minutes[i] : minutes[i] - ideal[i];
         if (score > bestScore) {
           best = i;
