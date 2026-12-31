@@ -45,6 +45,7 @@ class SettingsBridge {
   final bool notificationsEnabled;
   final bool soundEnabled;
   final bool hasCompletedOnboarding;
+  final bool fortressWhitelistEnabled;
 
   const SettingsBridge({
     this.focusPresetMinutes = 45,
@@ -52,6 +53,7 @@ class SettingsBridge {
     this.notificationsEnabled = true,
     this.soundEnabled = true,
     this.hasCompletedOnboarding = false,
+    this.fortressWhitelistEnabled = false,
   });
 }
 
@@ -66,6 +68,7 @@ class SettingsBridgeNotifier extends Notifier<SettingsBridge> {
     bool? notificationsEnabled,
     bool? soundEnabled,
     bool? hasCompletedOnboarding,
+    bool? fortressWhitelistEnabled,
   }) {
     state = SettingsBridge(
       focusPresetMinutes: focusPresetMinutes ?? state.focusPresetMinutes,
@@ -74,6 +77,8 @@ class SettingsBridgeNotifier extends Notifier<SettingsBridge> {
       soundEnabled: soundEnabled ?? state.soundEnabled,
       hasCompletedOnboarding:
           hasCompletedOnboarding ?? state.hasCompletedOnboarding,
+      fortressWhitelistEnabled:
+          fortressWhitelistEnabled ?? state.fortressWhitelistEnabled,
     );
   }
 }

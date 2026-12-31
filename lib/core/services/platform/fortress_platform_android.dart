@@ -8,6 +8,13 @@ import 'fortress_platform_interface.dart';
 
 /// Android implementation using native MethodChannel / EventChannel.
 class FortressPlatformAndroid implements IFortressPlatform {
+  FortressPlatformAndroid({this.allowedApps, this.appLocale});
+
+  // Read these settings at the start of each lock, including Group Flow and
+  // a remote lock on this device. Do not mutate a live session's whitelist.
+  final List<String> Function()? allowedApps;
+  final String Function()? appLocale;
+
   static const _channel = MethodChannel(
     'com.example.focus_lighthouse/fortress',
   );
@@ -59,14 +66,15 @@ class FortressPlatformAndroid implements IFortressPlatform {
     List<String> whitelist = const [],
     String? locale,
   }) async {
+    final language = locale ?? appLocale?.call();
     await _channel.invokeMethod('startFortress', {
       'durationMinutes': durationMinutes,
-      'whitelist': whitelist,
+      'whitelist': allowedApps?.call() ?? whitelist,
       'remainingSeconds': ?remainingSeconds,
       'remote': remote,
       'sessionId': ?sessionId,
       'paused': paused,
-      'locale': ?locale,
+      'locale': ?language,
     });
   }
 
@@ -80,6 +88,8 @@ class FortressPlatformAndroid implements IFortressPlatform {
       'durationMinutes': (remainingSeconds / 60).ceil(),
       'groupSeconds': remainingSeconds,
       'paused': paused,
+      'whitelist': allowedApps?.call() ?? const <String>[],
+      'locale': ?appLocale?.call(),
       'sessionId': ?sessionId,
     });
   }
@@ -110,6 +120,12 @@ class FortressPlatformAndroid implements IFortressPlatform {
         .map((item) => Map<String, dynamic>.from(item as Map))
         .toList();
   }
+
+  Future<bool> isUsageAccessGranted() async =>
+      await _channel.invokeMethod<bool>('isUsageAccessGranted') ?? false;
+
+  Future<void> requestUsageAccess() =>
+      _channel.invokeMethod<void>('requestUsageAccess');
 
   // --------------- Auto-start ---------------
 

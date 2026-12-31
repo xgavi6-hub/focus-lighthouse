@@ -3,6 +3,7 @@ import 'package:focus_lighthouse/core/domain/focus_calendar.dart';
 import 'package:focus_lighthouse/core/storage/completed_sessions.dart';
 import 'package:focus_lighthouse/core/storage/isar_service.dart';
 import 'package:focus_lighthouse/features/stats/domain/entities/stats_entity.dart';
+import 'package:focus_lighthouse/features/stats/domain/entities/weekly_focus_report.dart';
 import 'package:focus_lighthouse/features/stats/domain/repository/stats_repository.dart';
 
 class StatsRepositoryImpl implements StatsRepository {
@@ -99,6 +100,15 @@ class StatsRepositoryImpl implements StatsRepository {
       dailyFocus: dailyFocus,
       focusDaily: focusDaily,
       simpleDaily: simpleDaily,
+      weeklyReport: WeeklyFocusReport.calculate(
+        ownerId: userId,
+        now: now,
+        credits: allCompleted
+            .where((s) => s.isFocusSession == true && s.completedAt != null)
+            .map(
+              (s) => (completedAt: s.completedAt!, minutes: s.durationMinutes),
+            ),
+      ),
     );
   }
 }

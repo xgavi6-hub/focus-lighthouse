@@ -8,6 +8,9 @@ class TaskEntity {
   final bool isCompleted;
   final TaskPriority priority;
   final int? estimatedDurationMinutes;
+  final String? dueDate;
+  final int repeatIntervalDays;
+  final String? recurrenceParentId;
   final DateTime createdAt;
   final DateTime? updatedAt;
   final String userId;
@@ -19,10 +22,17 @@ class TaskEntity {
     this.isCompleted = false,
     this.priority = TaskPriority.medium,
     this.estimatedDurationMinutes,
+    this.dueDate,
+    this.repeatIntervalDays = 0,
+    this.recurrenceParentId,
     required this.createdAt,
     this.updatedAt,
     required this.userId,
   });
+
+  /// The next occurrence runs in a group; completed repeat history does not.
+  /// Keep the existing replay behavior for ordinary tasks.
+  bool get runnableInGroup => !isCompleted || repeatIntervalDays == 0;
 
   // Synced tasks can predate the timer limits. An invalid estimate should
   // still let the user start a session using the configured preset.
@@ -45,6 +55,10 @@ class TaskEntity {
     TaskPriority? priority,
     int? estimatedDurationMinutes,
     bool clearEstimatedDuration = false,
+    String? dueDate,
+    bool clearDueDate = false,
+    int? repeatIntervalDays,
+    String? recurrenceParentId,
     DateTime? createdAt,
     DateTime? updatedAt,
     String? userId,
@@ -58,6 +72,11 @@ class TaskEntity {
       estimatedDurationMinutes: clearEstimatedDuration
           ? null
           : estimatedDurationMinutes ?? this.estimatedDurationMinutes,
+      dueDate: clearDueDate ? null : dueDate ?? this.dueDate,
+      repeatIntervalDays: clearDueDate
+          ? 0
+          : repeatIntervalDays ?? this.repeatIntervalDays,
+      recurrenceParentId: recurrenceParentId ?? this.recurrenceParentId,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       userId: userId ?? this.userId,

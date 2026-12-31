@@ -1,4 +1,7 @@
+import 'package:clock/clock.dart';
 import 'package:isar_community/isar.dart';
+import 'package:focus_lighthouse/core/domain/task_schedule.dart';
+import 'package:focus_lighthouse/core/storage/recurring_tasks.dart';
 import 'package:focus_lighthouse/core/storage/isar_service.dart';
 import 'package:focus_lighthouse/core/storage/task_collection.dart';
 import 'package:focus_lighthouse/features/task/data/datasource/task_datasource.dart';
@@ -8,13 +11,25 @@ class TaskIsarDatasource implements TaskDatasource {
   final IsarService _isarService;
   final String _owner;
 
-  const TaskIsarDatasource(this._isarService, this._owner);
+  final void Function(List<RecurringTaskCreated>)? onRecurringTasksCreated;
+
+  const TaskIsarDatasource(
+    this._isarService,
+    this._owner, {
+    this.onRecurringTasksCreated,
+  });
 
   Isar get _isar => _isarService.isar;
 
   @override
   Future<List<TaskModel>> getTasks({required String userId}) async {
     if (userId.isEmpty || userId != _owner) return [];
+    final generated = await materializeRecurringTasks(
+      _isar,
+      userId: userId,
+      today: clock.now().toLocal(),
+    );
+    if (generated.isNotEmpty) onRecurringTasksCreated?.call(generated);
     final collections = await _isar.taskCollections
         .filter()
         .userIdEqualTo(userId)
@@ -44,7 +59,11 @@ class TaskIsarDatasource implements TaskDatasource {
     if (_owner.isEmpty || task.userId != _owner) {
       throw StateError('Task owner mismatch');
     }
-    final collection = _toCollection(task)..markChanged();
+    final collection = _toCollection(task);
+    if (collection.isCompleted && (collection.repeatIntervalDays ?? 0) > 0) {
+      collection.completedOn = taskDate(clock.now().toLocal());
+    }
+    collection.markChanged();
     await _isar.writeTxn(() async {
       await _isar.taskCollections.put(collection);
     });
@@ -65,9 +84,15 @@ class TaskIsarDatasource implements TaskDatasource {
       final updated = _toCollection(task)
         ..id = existing.id
         ..createdAt = existing.createdAt
-        ..updatedAt = existing.updatedAt
-        ..markChanged();
+        ..updatedAt = existing.updatedAt;
+      if (updated.isCompleted && (updated.repeatIntervalDays ?? 0) > 0) {
+        updated.completedOn = existing.isCompleted
+            ? existing.completedOn ?? taskDate(clock.now().toLocal())
+            : taskDate(clock.now().toLocal());
+      }
+      updated.markChanged();
       await _isar.taskCollections.put(updated);
+      await discardStaleSeed(_isar, updated);
     });
   }
 
@@ -82,9 +107,13 @@ class TaskIsarDatasource implements TaskDatasource {
           row.isCompleted == completed) {
         return;
       }
-      row.isCompleted = completed ?? !row.isCompleted;
+      row.setCompletion(
+        completed ?? !row.isCompleted,
+        completedAt: clock.now(),
+      );
       row.markChanged();
       await _isar.taskCollections.put(row);
+      await discardStaleSeed(_isar, row);
     });
   }
 
@@ -96,6 +125,7 @@ class TaskIsarDatasource implements TaskDatasource {
       if (row == null || row.userId != _owner || row.deletedAt != null) return;
       row.markChanged(delete: true);
       await _isar.taskCollections.put(row);
+      await discardStaleSeed(_isar, row);
     });
   }
 
@@ -107,6 +137,12 @@ class TaskIsarDatasource implements TaskDatasource {
       isCompleted: model.isCompleted,
       priority: model.priority,
       estimatedDurationMinutes: model.estimatedDurationMinutes,
+      dueDate: validTaskDate(model.dueDate),
+      repeatIntervalDays: validRepeatInterval(
+        model.repeatIntervalDays,
+        validTaskDate(model.dueDate),
+      ),
+      recurrenceParentId: model.recurrenceParentId,
       createdAt: model.createdAt,
       updatedAt: model.updatedAt,
       userId: model.userId,
@@ -121,6 +157,12 @@ class TaskIsarDatasource implements TaskDatasource {
       isCompleted: collection.isCompleted,
       priority: collection.priority,
       estimatedDurationMinutes: collection.estimatedDurationMinutes,
+      dueDate: validTaskDate(collection.dueDate),
+      repeatIntervalDays: validRepeatInterval(
+        collection.repeatIntervalDays,
+        validTaskDate(collection.dueDate),
+      ),
+      recurrenceParentId: collection.recurrenceParentId,
       createdAt: collection.createdAt,
       updatedAt: collection.updatedAt,
       userId: collection.userId,

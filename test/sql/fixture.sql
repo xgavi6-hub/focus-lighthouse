@@ -1,6 +1,8 @@
 -- Disposable test database only. Do not run in an application project.
 create table public.tasks (
-  id text primary key, user_id text not null, title text, updated_at timestamptz
+  id text primary key, user_id text not null, title text, updated_at timestamptz,
+  description text, priority int, estimated_duration_minutes int,
+  is_completed boolean default false, sort_order int, created_at timestamptz
 );
 create table public.focus_sessions (
   id text primary key, user_id text not null, completed_at timestamptz

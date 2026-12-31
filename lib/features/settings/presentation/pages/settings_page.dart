@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:focus_lighthouse/core/auth/auth_provider.dart';
 import 'package:focus_lighthouse/core/localization/app_localizations.dart';
 import 'package:focus_lighthouse/core/services/platform/fortress_platform_provider.dart';
+import 'package:focus_lighthouse/core/services/platform/fortress_platform_android.dart';
+import 'package:focus_lighthouse/features/fortress/presentation/pages/app_whitelist_page.dart';
 import 'package:focus_lighthouse/core/services/services_provider.dart';
 import 'package:focus_lighthouse/features/settings/presentation/providers/settings_provider.dart';
 import 'package:focus_lighthouse/shared/widgets/app_background.dart';
@@ -96,6 +98,30 @@ class SettingsPage extends ConsumerWidget {
                   },
                 ),
               ),
+              if (ref.watch(fortressPlatformProvider) is FortressPlatformAndroid) ...[
+                SwitchListTile(
+                  title: Text(loc.whitelistEnabled),
+                  value: settings.fortressWhitelistEnabled,
+                  onChanged: (v) => ref
+                      .read(settingsProvider.notifier)
+                      .setFortressWhitelistEnabled(v),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.apps),
+                  title: Text(loc.whitelistTitle),
+                  subtitle: Text(loc.whitelistDescription),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const AppWhitelistPage()),
+                  ),
+                ),
+              ] else
+                ListTile(
+                  leading: const Icon(Icons.apps),
+                  title: Text(loc.whitelistTitle),
+                  subtitle: Text(loc.whitelistUnsupported),
+                  enabled: false,
+                ),
               const Divider(),
 
               // ── Notifications ──

@@ -25,6 +25,8 @@ _FocusSessionModel _$FocusSessionModelFromJson(Map<String, dynamic> json) =>
           ? null
           : DateTime.parse(json['completedAt'] as String),
       userId: json['userId'] as String,
+      isFocusSession: json['isFocusSession'] as bool? ?? true,
+      keepTaskOpen: json['keepTaskOpen'] as bool? ?? false,
     );
 
 Map<String, dynamic> _$FocusSessionModelToJson(_FocusSessionModel instance) =>
@@ -38,6 +40,8 @@ Map<String, dynamic> _$FocusSessionModelToJson(_FocusSessionModel instance) =>
       'pausedAt': instance.pausedAt?.toIso8601String(),
       'completedAt': instance.completedAt?.toIso8601String(),
       'userId': instance.userId,
+      'isFocusSession': instance.isFocusSession,
+      'keepTaskOpen': instance.keepTaskOpen,
     };
 
 const _$TimerStatusEnumMap = {

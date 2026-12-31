@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:async';
 import 'package:uuid/uuid.dart';
 import 'package:focus_lighthouse/core/services/cloud/account_sync_provider.dart';
+import 'package:focus_lighthouse/core/providers/local_day_provider.dart';
+import 'package:focus_lighthouse/core/domain/task_schedule.dart';
 import 'package:focus_lighthouse/core/storage/isar_provider.dart';
 import 'package:focus_lighthouse/features/task/presentation/providers/task_group_provider.dart';
 import 'package:focus_lighthouse/features/task/data/datasource/task_datasource.dart';
@@ -13,7 +15,23 @@ import 'package:focus_lighthouse/shared/providers/current_user_provider.dart';
 
 final taskDatasourceProvider = Provider<TaskDatasource>((ref) {
   final isarService = ref.watch(isarServiceProvider);
-  return TaskIsarDatasource(isarService, ref.watch(currentUserIdProvider));
+  final account = ref.watch(accountSessionProvider);
+  return TaskIsarDatasource(
+    isarService,
+    account.userId,
+    onRecurringTasksCreated: (generated) {
+      if (!account.active) return;
+      final groups = ref.read(taskGroupProvider);
+      final notifier = ref.read(taskGroupProvider.notifier);
+      for (final task in generated) {
+        final group = groups.taskToGroup[task.parentId];
+        if (group != null && !groups.taskToGroup.containsKey(task.id)) {
+          notifier.assignTask(task.id, group, userId: account.userId);
+        }
+      }
+      unawaited(ref.read(cloudSyncServiceProvider).pushPending(account.userId));
+    },
+  );
 });
 
 final taskRepositoryProvider = Provider<TaskRepositoryImpl>((ref) {
@@ -33,6 +51,7 @@ class TaskNotifier extends AsyncNotifier<List<TaskEntity>> {
     final useCase = ref.watch(taskUseCaseProvider);
     final userId = ref.watch(currentUserIdProvider);
     if (userId.isEmpty) return [];
+    ref.watch(localDayProvider);
     final order = ref.watch(taskGroupProvider.select((s) => s.taskOrder));
     final ranks = {for (var i = 0; i < order.length; i++) order[i]: i};
     final tasks = await useCase.getTasks(userId: userId);
@@ -55,6 +74,8 @@ class TaskNotifier extends AsyncNotifier<List<TaskEntity>> {
     TaskPriority priority = TaskPriority.medium,
     int? estimatedDurationMinutes,
     String? groupName,
+    String? dueDate,
+    int repeatIntervalDays = 0,
   }) async {
     final useCase = ref.read(taskUseCaseProvider);
     final account = ref.read(accountSessionProvider);
@@ -67,6 +88,11 @@ class TaskNotifier extends AsyncNotifier<List<TaskEntity>> {
       description: description,
       priority: priority,
       estimatedDurationMinutes: estimatedDurationMinutes,
+      dueDate: validTaskDate(dueDate),
+      repeatIntervalDays: validRepeatInterval(
+        repeatIntervalDays,
+        validTaskDate(dueDate),
+      ),
       createdAt: DateTime.now(),
       userId: userId,
     );

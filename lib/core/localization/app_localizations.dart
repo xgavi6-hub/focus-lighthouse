@@ -14,6 +14,18 @@ class AppLocalizations {
   String get statistics => language == AppLanguage.chinese ? '统计' : 'Stats';
   String get lighthouse => language == AppLanguage.chinese ? '灯塔' : 'Light';
 
+  // ── Task scheduling ──
+  String get taskDeadline => language == AppLanguage.chinese ? '截止日期' : 'Deadline';
+  String get clearTaskDeadline => language == AppLanguage.chinese ? '清除截止日期' : 'Clear deadline';
+  String get taskRepeat => language == AppLanguage.chinese ? '重复' : 'Repeat';
+  String get taskNoRepeat => language == AppLanguage.chinese ? '不重复' : 'No repeat';
+  String get taskDaily => language == AppLanguage.chinese ? '每天' : 'Daily';
+  String get taskWeekly => language == AppLanguage.chinese ? '每周' : 'Weekly';
+  String get taskOverdue => language == AppLanguage.chinese ? '已逾期' : 'Overdue';
+  String get taskRepeatHint => language == AppLanguage.chinese
+      ? '完成本次后，到了下一次计划日期自动生成新任务。未完成时不重复生成。'
+      : 'After completing this task, a new one appears on its next scheduled date. Unfinished tasks do not pile up.';
+
   // ── General UI ──
   String get skip => language == AppLanguage.chinese ? '跳过' : 'Skip';
   String get next => language == AppLanguage.chinese ? '下一步' : 'Next';
@@ -120,6 +132,16 @@ class AppLocalizations {
       : 'Finish the current timer before starting a new task.';
   String get minutesRangeHint => language == AppLanguage.chinese ? '分钟（1-180）' : 'minutes (1-180)';
   String get focusTimerTitle => language == AppLanguage.chinese ? '开始专注计时' : 'Start Focus Timer';
+  String get multiFocusTimerTitle => language == AppLanguage.chinese
+      ? '开始多轮专注'
+      : 'Start multi-round focus';
+  String get multiFocusTimerSubtitle => language == AppLanguage.chinese
+      ? '选择本轮时长，结束后累计到任务；全部完成由你手动勾选。'
+      : 'Choose this round’s duration. Focus time accumulates; mark the task complete when ready.';
+  String taskFocusProgress(int minutes, int? estimate) =>
+      language == AppLanguage.chinese
+          ? '已专注 $minutes${estimate == null ? "" : " / $estimate"} 分钟'
+          : 'Focused $minutes${estimate == null ? "" : " / $estimate"} min';
   String get simpleTimerTitle => language == AppLanguage.chinese ? '开始简单计时' : 'Start Simple Timer';
 
   // ── Settings ──

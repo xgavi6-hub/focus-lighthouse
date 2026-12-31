@@ -13,6 +13,9 @@ class FocusSessionEntity {
   final String userId;
   final bool isFocusSession;
 
+  /// Multi-round focus completes only this session, not the linked task.
+  final bool keepTaskOpen;
+
   const FocusSessionEntity({
     required this.id,
     this.taskId,
@@ -24,6 +27,7 @@ class FocusSessionEntity {
     this.completedAt,
     required this.userId,
     this.isFocusSession = true,
+    this.keepTaskOpen = false,
   });
 
   FocusSessionEntity copyWith({
@@ -37,6 +41,7 @@ class FocusSessionEntity {
     DateTime? completedAt,
     String? userId,
     bool? isFocusSession,
+    bool? keepTaskOpen,
     bool clearTaskId = false,
     bool clearStartedAt = false,
     bool clearPausedAt = false,
@@ -53,12 +58,12 @@ class FocusSessionEntity {
       completedAt: clearCompletedAt ? null : (completedAt ?? this.completedAt),
       userId: userId ?? this.userId,
       isFocusSession: isFocusSession ?? this.isFocusSession,
+      keepTaskOpen: keepTaskOpen ?? this.keepTaskOpen,
     );
   }
 
   bool get isActive =>
-      timerStatus == TimerStatus.running ||
-      timerStatus == TimerStatus.paused;
+      timerStatus == TimerStatus.running || timerStatus == TimerStatus.paused;
 
   String get formattedTime {
     final minutes = remainingSeconds ~/ 60;

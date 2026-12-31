@@ -3,9 +3,9 @@ import 'package:focus_lighthouse/core/localization/app_localizations.dart';
 import 'package:focus_lighthouse/features/task/domain/entities/task_entity.dart';
 
 /// Result returned when the user picks a timer option from the sheet.
-enum TaskTimerAction { focus, simple, cancel }
+enum TaskTimerAction { focus, multiFocus, simple, cancel }
 
-/// Shows a modal bottom sheet with two timer options and a cancel button.
+/// Shows a modal bottom sheet with the timer options and a cancel button.
 Future<TaskTimerAction?> showTaskTimerSheet(
   BuildContext context, {
   required TaskEntity task,
@@ -79,6 +79,17 @@ Future<TaskTimerAction?> showTaskTimerSheet(
                     : loc.focusTimerSubtitleNoDuration,
                 color: theme.colorScheme.primary,
                 onTap: () => Navigator.of(ctx).pop(TaskTimerAction.focus),
+              ),
+              const SizedBox(height: 12),
+
+              // One completed round contributes to the linked task without
+              // marking it finished. Users choose this round's duration.
+              _OptionTile(
+                icon: Icons.timelapse,
+                title: loc.multiFocusTimerTitle,
+                subtitle: loc.multiFocusTimerSubtitle,
+                color: theme.colorScheme.secondary,
+                onTap: () => Navigator.of(ctx).pop(TaskTimerAction.multiFocus),
               ),
               const SizedBox(height: 12),
 

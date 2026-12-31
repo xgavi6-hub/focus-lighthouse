@@ -21,6 +21,16 @@ class AccountPreferences {
     if (userId.isNotEmpty) await _prefs.setString(_key(name), value);
   }
 
+  /// For optional privacy controls and history, let the caller surface a
+  /// persistence error rather than claiming that an unsuccessful write saved.
+  Future<bool> writeChecked(String name, String value) async =>
+      userId.isNotEmpty && await _prefs.setString(_key(name), value);
+
+  Future<bool> removeChecked(String name) async =>
+      userId.isNotEmpty && await _prefs.remove(_key(name));
+
+  Future<void> reload() => _prefs.reload();
+
   Future<void> remove(String name) async {
     if (userId.isNotEmpty) await _prefs.remove(_key(name));
   }

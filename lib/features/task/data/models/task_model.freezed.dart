@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$TaskModel {
 
- String get id; String get title; String get description; bool get isCompleted; TaskPriority get priority; int? get estimatedDurationMinutes; DateTime get createdAt; DateTime? get updatedAt; String get userId;
+ String get id; String get title; String get description; bool get isCompleted; TaskPriority get priority; int? get estimatedDurationMinutes; String? get dueDate; int get repeatIntervalDays; String? get recurrenceParentId; DateTime get createdAt; DateTime? get updatedAt; String get userId;
 /// Create a copy of TaskModel
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -28,16 +28,16 @@ $TaskModelCopyWith<TaskModel> get copyWith => _$TaskModelCopyWithImpl<TaskModel>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is TaskModel&&(identical(other.id, id) || other.id == id)&&(identical(other.title, title) || other.title == title)&&(identical(other.description, description) || other.description == description)&&(identical(other.isCompleted, isCompleted) || other.isCompleted == isCompleted)&&(identical(other.priority, priority) || other.priority == priority)&&(identical(other.estimatedDurationMinutes, estimatedDurationMinutes) || other.estimatedDurationMinutes == estimatedDurationMinutes)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.userId, userId) || other.userId == userId));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is TaskModel&&(identical(other.id, id) || other.id == id)&&(identical(other.title, title) || other.title == title)&&(identical(other.description, description) || other.description == description)&&(identical(other.isCompleted, isCompleted) || other.isCompleted == isCompleted)&&(identical(other.priority, priority) || other.priority == priority)&&(identical(other.estimatedDurationMinutes, estimatedDurationMinutes) || other.estimatedDurationMinutes == estimatedDurationMinutes)&&(identical(other.dueDate, dueDate) || other.dueDate == dueDate)&&(identical(other.repeatIntervalDays, repeatIntervalDays) || other.repeatIntervalDays == repeatIntervalDays)&&(identical(other.recurrenceParentId, recurrenceParentId) || other.recurrenceParentId == recurrenceParentId)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.userId, userId) || other.userId == userId));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,id,title,description,isCompleted,priority,estimatedDurationMinutes,createdAt,updatedAt,userId);
+int get hashCode => Object.hash(runtimeType,id,title,description,isCompleted,priority,estimatedDurationMinutes,dueDate,repeatIntervalDays,recurrenceParentId,createdAt,updatedAt,userId);
 
 @override
 String toString() {
-  return 'TaskModel(id: $id, title: $title, description: $description, isCompleted: $isCompleted, priority: $priority, estimatedDurationMinutes: $estimatedDurationMinutes, createdAt: $createdAt, updatedAt: $updatedAt, userId: $userId)';
+  return 'TaskModel(id: $id, title: $title, description: $description, isCompleted: $isCompleted, priority: $priority, estimatedDurationMinutes: $estimatedDurationMinutes, dueDate: $dueDate, repeatIntervalDays: $repeatIntervalDays, recurrenceParentId: $recurrenceParentId, createdAt: $createdAt, updatedAt: $updatedAt, userId: $userId)';
 }
 
 
@@ -48,7 +48,7 @@ abstract mixin class $TaskModelCopyWith<$Res>  {
   factory $TaskModelCopyWith(TaskModel value, $Res Function(TaskModel) _then) = _$TaskModelCopyWithImpl;
 @useResult
 $Res call({
- String id, String title, String description, bool isCompleted, TaskPriority priority, int? estimatedDurationMinutes, DateTime createdAt, DateTime? updatedAt, String userId
+ String id, String title, String description, bool isCompleted, TaskPriority priority, int? estimatedDurationMinutes, String? dueDate, int repeatIntervalDays, String? recurrenceParentId, DateTime createdAt, DateTime? updatedAt, String userId
 });
 
 
@@ -65,7 +65,7 @@ class _$TaskModelCopyWithImpl<$Res>
 
 /// Create a copy of TaskModel
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? title = null,Object? description = null,Object? isCompleted = null,Object? priority = null,Object? estimatedDurationMinutes = freezed,Object? createdAt = null,Object? updatedAt = freezed,Object? userId = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? title = null,Object? description = null,Object? isCompleted = null,Object? priority = null,Object? estimatedDurationMinutes = freezed,Object? dueDate = freezed,Object? repeatIntervalDays = null,Object? recurrenceParentId = freezed,Object? createdAt = null,Object? updatedAt = freezed,Object? userId = null,}) {
   return _then(_self.copyWith(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,title: null == title ? _self.title : title // ignore: cast_nullable_to_non_nullable
@@ -73,7 +73,10 @@ as String,description: null == description ? _self.description : description // 
 as String,isCompleted: null == isCompleted ? _self.isCompleted : isCompleted // ignore: cast_nullable_to_non_nullable
 as bool,priority: null == priority ? _self.priority : priority // ignore: cast_nullable_to_non_nullable
 as TaskPriority,estimatedDurationMinutes: freezed == estimatedDurationMinutes ? _self.estimatedDurationMinutes : estimatedDurationMinutes // ignore: cast_nullable_to_non_nullable
-as int?,createdAt: null == createdAt ? _self.createdAt : createdAt // ignore: cast_nullable_to_non_nullable
+as int?,dueDate: freezed == dueDate ? _self.dueDate : dueDate // ignore: cast_nullable_to_non_nullable
+as String?,repeatIntervalDays: null == repeatIntervalDays ? _self.repeatIntervalDays : repeatIntervalDays // ignore: cast_nullable_to_non_nullable
+as int,recurrenceParentId: freezed == recurrenceParentId ? _self.recurrenceParentId : recurrenceParentId // ignore: cast_nullable_to_non_nullable
+as String?,createdAt: null == createdAt ? _self.createdAt : createdAt // ignore: cast_nullable_to_non_nullable
 as DateTime,updatedAt: freezed == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,userId: null == userId ? _self.userId : userId // ignore: cast_nullable_to_non_nullable
 as String,
@@ -161,10 +164,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String title,  String description,  bool isCompleted,  TaskPriority priority,  int? estimatedDurationMinutes,  DateTime createdAt,  DateTime? updatedAt,  String userId)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String title,  String description,  bool isCompleted,  TaskPriority priority,  int? estimatedDurationMinutes,  String? dueDate,  int repeatIntervalDays,  String? recurrenceParentId,  DateTime createdAt,  DateTime? updatedAt,  String userId)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _TaskModel() when $default != null:
-return $default(_that.id,_that.title,_that.description,_that.isCompleted,_that.priority,_that.estimatedDurationMinutes,_that.createdAt,_that.updatedAt,_that.userId);case _:
+return $default(_that.id,_that.title,_that.description,_that.isCompleted,_that.priority,_that.estimatedDurationMinutes,_that.dueDate,_that.repeatIntervalDays,_that.recurrenceParentId,_that.createdAt,_that.updatedAt,_that.userId);case _:
   return orElse();
 
 }
@@ -182,10 +185,10 @@ return $default(_that.id,_that.title,_that.description,_that.isCompleted,_that.p
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String title,  String description,  bool isCompleted,  TaskPriority priority,  int? estimatedDurationMinutes,  DateTime createdAt,  DateTime? updatedAt,  String userId)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String title,  String description,  bool isCompleted,  TaskPriority priority,  int? estimatedDurationMinutes,  String? dueDate,  int repeatIntervalDays,  String? recurrenceParentId,  DateTime createdAt,  DateTime? updatedAt,  String userId)  $default,) {final _that = this;
 switch (_that) {
 case _TaskModel():
-return $default(_that.id,_that.title,_that.description,_that.isCompleted,_that.priority,_that.estimatedDurationMinutes,_that.createdAt,_that.updatedAt,_that.userId);case _:
+return $default(_that.id,_that.title,_that.description,_that.isCompleted,_that.priority,_that.estimatedDurationMinutes,_that.dueDate,_that.repeatIntervalDays,_that.recurrenceParentId,_that.createdAt,_that.updatedAt,_that.userId);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -202,10 +205,10 @@ return $default(_that.id,_that.title,_that.description,_that.isCompleted,_that.p
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String title,  String description,  bool isCompleted,  TaskPriority priority,  int? estimatedDurationMinutes,  DateTime createdAt,  DateTime? updatedAt,  String userId)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String title,  String description,  bool isCompleted,  TaskPriority priority,  int? estimatedDurationMinutes,  String? dueDate,  int repeatIntervalDays,  String? recurrenceParentId,  DateTime createdAt,  DateTime? updatedAt,  String userId)?  $default,) {final _that = this;
 switch (_that) {
 case _TaskModel() when $default != null:
-return $default(_that.id,_that.title,_that.description,_that.isCompleted,_that.priority,_that.estimatedDurationMinutes,_that.createdAt,_that.updatedAt,_that.userId);case _:
+return $default(_that.id,_that.title,_that.description,_that.isCompleted,_that.priority,_that.estimatedDurationMinutes,_that.dueDate,_that.repeatIntervalDays,_that.recurrenceParentId,_that.createdAt,_that.updatedAt,_that.userId);case _:
   return null;
 
 }
@@ -217,7 +220,7 @@ return $default(_that.id,_that.title,_that.description,_that.isCompleted,_that.p
 @JsonSerializable()
 
 class _TaskModel extends TaskModel {
-  const _TaskModel({required this.id, required this.title, this.description = '', this.isCompleted = false, this.priority = TaskPriority.medium, this.estimatedDurationMinutes, required this.createdAt, this.updatedAt, required this.userId}): super._();
+  const _TaskModel({required this.id, required this.title, this.description = '', this.isCompleted = false, this.priority = TaskPriority.medium, this.estimatedDurationMinutes, this.dueDate, this.repeatIntervalDays = 0, this.recurrenceParentId, required this.createdAt, this.updatedAt, required this.userId}): super._();
   factory _TaskModel.fromJson(Map<String, dynamic> json) => _$TaskModelFromJson(json);
 
 @override final  String id;
@@ -226,6 +229,9 @@ class _TaskModel extends TaskModel {
 @override@JsonKey() final  bool isCompleted;
 @override@JsonKey() final  TaskPriority priority;
 @override final  int? estimatedDurationMinutes;
+@override final  String? dueDate;
+@override@JsonKey() final  int repeatIntervalDays;
+@override final  String? recurrenceParentId;
 @override final  DateTime createdAt;
 @override final  DateTime? updatedAt;
 @override final  String userId;
@@ -243,16 +249,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _TaskModel&&(identical(other.id, id) || other.id == id)&&(identical(other.title, title) || other.title == title)&&(identical(other.description, description) || other.description == description)&&(identical(other.isCompleted, isCompleted) || other.isCompleted == isCompleted)&&(identical(other.priority, priority) || other.priority == priority)&&(identical(other.estimatedDurationMinutes, estimatedDurationMinutes) || other.estimatedDurationMinutes == estimatedDurationMinutes)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.userId, userId) || other.userId == userId));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _TaskModel&&(identical(other.id, id) || other.id == id)&&(identical(other.title, title) || other.title == title)&&(identical(other.description, description) || other.description == description)&&(identical(other.isCompleted, isCompleted) || other.isCompleted == isCompleted)&&(identical(other.priority, priority) || other.priority == priority)&&(identical(other.estimatedDurationMinutes, estimatedDurationMinutes) || other.estimatedDurationMinutes == estimatedDurationMinutes)&&(identical(other.dueDate, dueDate) || other.dueDate == dueDate)&&(identical(other.repeatIntervalDays, repeatIntervalDays) || other.repeatIntervalDays == repeatIntervalDays)&&(identical(other.recurrenceParentId, recurrenceParentId) || other.recurrenceParentId == recurrenceParentId)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.userId, userId) || other.userId == userId));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,id,title,description,isCompleted,priority,estimatedDurationMinutes,createdAt,updatedAt,userId);
+int get hashCode => Object.hash(runtimeType,id,title,description,isCompleted,priority,estimatedDurationMinutes,dueDate,repeatIntervalDays,recurrenceParentId,createdAt,updatedAt,userId);
 
 @override
 String toString() {
-  return 'TaskModel(id: $id, title: $title, description: $description, isCompleted: $isCompleted, priority: $priority, estimatedDurationMinutes: $estimatedDurationMinutes, createdAt: $createdAt, updatedAt: $updatedAt, userId: $userId)';
+  return 'TaskModel(id: $id, title: $title, description: $description, isCompleted: $isCompleted, priority: $priority, estimatedDurationMinutes: $estimatedDurationMinutes, dueDate: $dueDate, repeatIntervalDays: $repeatIntervalDays, recurrenceParentId: $recurrenceParentId, createdAt: $createdAt, updatedAt: $updatedAt, userId: $userId)';
 }
 
 
@@ -263,7 +269,7 @@ abstract mixin class _$TaskModelCopyWith<$Res> implements $TaskModelCopyWith<$Re
   factory _$TaskModelCopyWith(_TaskModel value, $Res Function(_TaskModel) _then) = __$TaskModelCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String title, String description, bool isCompleted, TaskPriority priority, int? estimatedDurationMinutes, DateTime createdAt, DateTime? updatedAt, String userId
+ String id, String title, String description, bool isCompleted, TaskPriority priority, int? estimatedDurationMinutes, String? dueDate, int repeatIntervalDays, String? recurrenceParentId, DateTime createdAt, DateTime? updatedAt, String userId
 });
 
 
@@ -280,7 +286,7 @@ class __$TaskModelCopyWithImpl<$Res>
 
 /// Create a copy of TaskModel
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? title = null,Object? description = null,Object? isCompleted = null,Object? priority = null,Object? estimatedDurationMinutes = freezed,Object? createdAt = null,Object? updatedAt = freezed,Object? userId = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? title = null,Object? description = null,Object? isCompleted = null,Object? priority = null,Object? estimatedDurationMinutes = freezed,Object? dueDate = freezed,Object? repeatIntervalDays = null,Object? recurrenceParentId = freezed,Object? createdAt = null,Object? updatedAt = freezed,Object? userId = null,}) {
   return _then(_TaskModel(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,title: null == title ? _self.title : title // ignore: cast_nullable_to_non_nullable
@@ -288,7 +294,10 @@ as String,description: null == description ? _self.description : description // 
 as String,isCompleted: null == isCompleted ? _self.isCompleted : isCompleted // ignore: cast_nullable_to_non_nullable
 as bool,priority: null == priority ? _self.priority : priority // ignore: cast_nullable_to_non_nullable
 as TaskPriority,estimatedDurationMinutes: freezed == estimatedDurationMinutes ? _self.estimatedDurationMinutes : estimatedDurationMinutes // ignore: cast_nullable_to_non_nullable
-as int?,createdAt: null == createdAt ? _self.createdAt : createdAt // ignore: cast_nullable_to_non_nullable
+as int?,dueDate: freezed == dueDate ? _self.dueDate : dueDate // ignore: cast_nullable_to_non_nullable
+as String?,repeatIntervalDays: null == repeatIntervalDays ? _self.repeatIntervalDays : repeatIntervalDays // ignore: cast_nullable_to_non_nullable
+as int,recurrenceParentId: freezed == recurrenceParentId ? _self.recurrenceParentId : recurrenceParentId // ignore: cast_nullable_to_non_nullable
+as String?,createdAt: null == createdAt ? _self.createdAt : createdAt // ignore: cast_nullable_to_non_nullable
 as DateTime,updatedAt: freezed == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,userId: null == userId ? _self.userId : userId // ignore: cast_nullable_to_non_nullable
 as String,

@@ -1,46 +1,19 @@
 # Focus Lighthouse
 
-> A Cross-Platform Productivity Agent Prototype Built with Flutter
+专注灯塔是一款面向 Android 和 Windows 的 Flutter 应用。你可以把任务拆成多轮专注，按任务组依次执行，再通过每日目标和周报回顾进度。
 
-Focus Lighthouse（专注灯塔）是一款融合行为约束机制（Behavior Constraint）、任务执行系统（Task Execution System）与 AI 洞察能力（AI Insights）的跨平台专注力管理应用。
-
-项目旨在解决传统番茄钟应用无法有效防止用户分心的问题，通过任务管理、组流执行、堡垒锁屏和 AI 辅助规划，帮助用户建立长期稳定的专注习惯。
-
-支持 Android 与 Windows 双端。
-
-[更新日志](CHANGELOG.md) · [数据库升级说明](docs/firebase_schema.md#升级多设备同步) · [仿真与测试报告](docs/simulation_review_2026-12-27.md)
-
----
-
-## 项目背景
-
-现有专注类应用大多只能记录时间，却无法真正影响用户行为。
-
-Focus Lighthouse 尝试从"执行力"而非"记录"出发，通过：
-
-- 行为约束（Fortress）
-- 任务流管理（Group Flow）
-- AI 数据分析（Lighthouse AI）
-
-构建一个能够帮助用户完成任务的个人生产力系统（Personal Productivity System）。
+[更新日志](CHANGELOG.md) · [开始使用](#开始使用) · [重复任务与数据库升级](docs/task_schedule.md#升级说明) · [Android 白名单](docs/fortress_app_whitelist.md)
 
 ---
 
 ## 核心功能
 
-### 专注计时（Focus Session）
+### 专注计时与任务管理
 
-- 自定义专注时长
-- 暂停 / 恢复
-- 自动完成记录
-- Session 状态持久化
-
-### 任务管理（Task Management）
-
-- 创建任务与任务组
-- 优先级设置
-- 拖拽排序
-- 状态跟踪
+- **单轮专注**。点击任务名称，选择专注时长。正常结束时自动勾选任务。
+- **[多轮专注](docs/multi_round_focus.md)**。适合需要分几次完成的任务。每轮可选 1–180 分钟，任务卡累计已完成的专注时长，最后由你手动勾选。例如，预估 90 分钟的任务完成两轮 25 分钟后，会显示已专注 50 分钟。
+- **[截止日期与重复任务](docs/task_schedule.md)**。支持每日或每周重复。完成本期后，到下一个计划日才生成新任务。逾期未完成的任务会保留，避免每天新增一条相同待办。
+- **任务分组**。按优先级管理任务，拖拽调整执行顺序。计时支持暂停、继续和重启恢复。
 
 ### Group Flow
 
@@ -70,16 +43,15 @@ Focus Lighthouse 尝试从"执行力"而非"记录"出发，通过：
 - 多次确认机制
 - 强制退出统计
 
-用于降低用户中途放弃专注的概率。
+Android 可在「设置 → 专注 → 专注时允许指定应用」开启[应用白名单](docs/fortress_app_whitelist.md)，授予悬浮窗和使用情况访问权限后，从锁屏界面打开选定应用。专注继续计时，检测到切出时恢复遮罩。系统事件可能延迟或漏报。Windows 保留全屏锁定，不支持按应用放行。
 
 退出密码按设备保存。首次使用的初始密码为 `0000`，建议在设置中更改。升级时会自动迁移旧密码。Android 使用 Android Keystore 中的密钥生成 HMAC 校验值，Windows 将带随机盐的 PBKDF2-SHA256 校验值保存在系统安全存储中。密码不会同步到其他设备。若系统安全存储暂时无法访问，请稍后重试，专注倒计时仍会正常结束。
 
 ### 数据统计
 
-- 总专注时长
-- 连续专注天数
-- 任务完成率
-- XP 成长系统
+- **[每日目标与周报](docs/daily_focus_weekly_review.md)**。在统计页设置每日目标，按本地完成日期累计专注分钟。周报对比本周和上周同期。点击生成 AI 建议后，才会向配置的服务商发送周报汇总和当前目标，可能产生费用。
+- **[中断记录](docs/focus_interruption_history.md)**。默认关闭。开启后可回顾提前结束的专注并自愿填写原因。暂停时长不计入中断前的活跃时间，中断不计入已完成专注或 XP。另行开启 AI 分享后，分析和洞察只使用中断次数和活跃秒数，不发送中断原因。
+- 查看连续专注天数、任务完成率和 XP 成长。
 
 连续专注达到 2 天后，开启通知可接收连续记录提醒。Android 使用 `RECEIVE_BOOT_COMPLETED` 权限，让通知插件在设备重启或应用更新后重新安排已保存的提醒。此接收器不启动专注计时或锁屏。关闭通知会取消已安排的提醒，实际送达时间受系统省电策略影响。
 
@@ -89,21 +61,11 @@ Focus Lighthouse 尝试从"执行力"而非"记录"出发，通过：
 
 提供商名称仅用于显示。接口地址可以是基础地址（如 `https://example.com/v1`），也可以是完整的 `https://example.com/v1/chat/completions`。只填写域名时默认使用 `/v1/chat/completions`。切换接口地址需要重新填写密钥。测试连接会使用填写的模型发送一条简短请求，可能产生费用。未配置时仍可使用非 AI 功能。
 
-基于用户历史专注数据：
-
-- 分析专注模式
-- 输出专注洞察
-- 提供任务规划建议
-- 推荐最佳专注时间段
+规划支持流式显示和多轮调整。可以输入“安排三轮，每轮 25 分钟”，也可以明确指定总专注预算。休息时间单独计算。确认计划后可沿用原有流程导入任务。
 
 ### 跨设备同步
 
-基于 Supabase Realtime：
-
-- Android
-- Windows
-
-实时同步用户数据。
+同一账号的 Android 和 Windows 客户端通过 Supabase 同步任务、分组和已完成的计时记录。离线修改会在恢复联网后重试。每日目标、中断历史和 AI 密钥按账号保存在本机，Android 白名单按设备保存。
 
 ---
 
@@ -216,7 +178,13 @@ flutter pub get
 
 ### 配置 Supabase
 
-升级多设备同步前，请先按[数据库说明](docs/firebase_schema.md#升级多设备同步)核对表和权限，再执行[同步迁移脚本](docs/migration_offline_sync.sql)。新客户端依赖 `tasks.deleted_at`。同一账号的设备应一起升级，旧版无法识别删除标记。
+已有项目请先备份，按[数据库说明](docs/firebase_schema.md#升级多设备同步)核对表结构、按账号隔离的 RLS 策略和 Realtime 配置。在测试库确认后，按顺序应用尚未部署的迁移。
+
+1. [离线同步保护](docs/migration_offline_sync.sql)为任务、专注记录和分组增加版本保护，防止旧数据覆盖新记录。
+2. [任务计划](docs/migration_task_schedule.sql)增加日期和重复规则字段、唯一索引及约束。
+3. [重复任务保护](docs/migration_recurring_guard.sql)安装 `create_task_successor` 函数。缺少该函数时，自动生成且未经编辑的下一期任务会留在本机等待重试。
+
+同一账号的设备请一起升级。详见[重复任务升级说明](docs/task_schedule.md#升级说明)。
 
 跨设备锁屏的暂停和继续还需要在已有的 `fortress_sessions` 表上执行[计时同步迁移](docs/migration_fortress_clock.sql)。迁移会增加心跳和计时快照字段，不会更改访问权限。未迁移时，本机暂停仍然可用，其他设备可能按原定时间结束。详见[部署和验证步骤](docs/firebase_schema.md#跨设备锁屏计时)。
 
@@ -265,14 +233,12 @@ flutter run -d windows
 
 ---
 
-## Roadmap
+## 开发进度
 
-未来计划：
-
-- [ ] AI 自动任务规划
+- [x] AI 任务规划与导入
 - [ ] Personal Agent
 - [ ] Agent Memory
-- [ ] AI 周报生成
+- [x] AI 周报生成
 - [ ] 多设备同步优化
 - [ ] Web 版本
 - [ ] AI 专注教练

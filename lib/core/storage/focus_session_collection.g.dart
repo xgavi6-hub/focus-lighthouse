@@ -38,39 +38,44 @@ const FocusSessionCollectionSchema = CollectionSchema(
       name: r'isFocusSession',
       type: IsarType.bool,
     ),
-    r'pausedAt': PropertySchema(
+    r'keepTaskOpen': PropertySchema(
       id: 4,
+      name: r'keepTaskOpen',
+      type: IsarType.bool,
+    ),
+    r'pausedAt': PropertySchema(
+      id: 5,
       name: r'pausedAt',
       type: IsarType.dateTime,
     ),
     r'pendingSync': PropertySchema(
-      id: 5,
+      id: 6,
       name: r'pendingSync',
       type: IsarType.bool,
     ),
     r'remainingSeconds': PropertySchema(
-      id: 6,
+      id: 7,
       name: r'remainingSeconds',
       type: IsarType.long,
     ),
     r'sessionId': PropertySchema(
-      id: 7,
+      id: 8,
       name: r'sessionId',
       type: IsarType.string,
     ),
     r'startedAt': PropertySchema(
-      id: 8,
+      id: 9,
       name: r'startedAt',
       type: IsarType.dateTime,
     ),
-    r'taskId': PropertySchema(id: 9, name: r'taskId', type: IsarType.string),
+    r'taskId': PropertySchema(id: 10, name: r'taskId', type: IsarType.string),
     r'timerStatus': PropertySchema(
-      id: 10,
+      id: 11,
       name: r'timerStatus',
       type: IsarType.byte,
       enumMap: _FocusSessionCollectiontimerStatusEnumValueMap,
     ),
-    r'userId': PropertySchema(id: 11, name: r'userId', type: IsarType.string),
+    r'userId': PropertySchema(id: 12, name: r'userId', type: IsarType.string),
   },
 
   estimateSize: _focusSessionCollectionEstimateSize,
@@ -142,14 +147,15 @@ void _focusSessionCollectionSerialize(
   writer.writeDateTime(offsets[1], object.completedAt);
   writer.writeLong(offsets[2], object.durationMinutes);
   writer.writeBool(offsets[3], object.isFocusSession);
-  writer.writeDateTime(offsets[4], object.pausedAt);
-  writer.writeBool(offsets[5], object.pendingSync);
-  writer.writeLong(offsets[6], object.remainingSeconds);
-  writer.writeString(offsets[7], object.sessionId);
-  writer.writeDateTime(offsets[8], object.startedAt);
-  writer.writeString(offsets[9], object.taskId);
-  writer.writeByte(offsets[10], object.timerStatus.index);
-  writer.writeString(offsets[11], object.userId);
+  writer.writeBool(offsets[4], object.keepTaskOpen);
+  writer.writeDateTime(offsets[5], object.pausedAt);
+  writer.writeBool(offsets[6], object.pendingSync);
+  writer.writeLong(offsets[7], object.remainingSeconds);
+  writer.writeString(offsets[8], object.sessionId);
+  writer.writeDateTime(offsets[9], object.startedAt);
+  writer.writeString(offsets[10], object.taskId);
+  writer.writeByte(offsets[11], object.timerStatus.index);
+  writer.writeString(offsets[12], object.userId);
 }
 
 FocusSessionCollection _focusSessionCollectionDeserialize(
@@ -164,18 +170,19 @@ FocusSessionCollection _focusSessionCollectionDeserialize(
     durationMinutes: reader.readLongOrNull(offsets[2]) ?? 25,
     id: id,
     isFocusSession: reader.readBoolOrNull(offsets[3]),
-    pausedAt: reader.readDateTimeOrNull(offsets[4]),
-    pendingSync: reader.readBoolOrNull(offsets[5]) ?? false,
-    remainingSeconds: reader.readLongOrNull(offsets[6]) ?? 25 * 60,
-    sessionId: reader.readString(offsets[7]),
-    startedAt: reader.readDateTimeOrNull(offsets[8]),
-    taskId: reader.readStringOrNull(offsets[9]),
+    keepTaskOpen: reader.readBoolOrNull(offsets[4]),
+    pausedAt: reader.readDateTimeOrNull(offsets[5]),
+    pendingSync: reader.readBoolOrNull(offsets[6]) ?? false,
+    remainingSeconds: reader.readLongOrNull(offsets[7]) ?? 25 * 60,
+    sessionId: reader.readString(offsets[8]),
+    startedAt: reader.readDateTimeOrNull(offsets[9]),
+    taskId: reader.readStringOrNull(offsets[10]),
     timerStatus:
         _FocusSessionCollectiontimerStatusValueEnumMap[reader.readByteOrNull(
-          offsets[10],
+          offsets[11],
         )] ??
         TimerStatus.idle,
-    userId: reader.readString(offsets[11]),
+    userId: reader.readString(offsets[12]),
   );
   return object;
 }
@@ -196,23 +203,25 @@ P _focusSessionCollectionDeserializeProp<P>(
     case 3:
       return (reader.readBoolOrNull(offset)) as P;
     case 4:
-      return (reader.readDateTimeOrNull(offset)) as P;
+      return (reader.readBoolOrNull(offset)) as P;
     case 5:
-      return (reader.readBoolOrNull(offset) ?? false) as P;
-    case 6:
-      return (reader.readLongOrNull(offset) ?? 25 * 60) as P;
-    case 7:
-      return (reader.readString(offset)) as P;
-    case 8:
       return (reader.readDateTimeOrNull(offset)) as P;
+    case 6:
+      return (reader.readBoolOrNull(offset) ?? false) as P;
+    case 7:
+      return (reader.readLongOrNull(offset) ?? 25 * 60) as P;
+    case 8:
+      return (reader.readString(offset)) as P;
     case 9:
-      return (reader.readStringOrNull(offset)) as P;
+      return (reader.readDateTimeOrNull(offset)) as P;
     case 10:
+      return (reader.readStringOrNull(offset)) as P;
+    case 11:
       return (_FocusSessionCollectiontimerStatusValueEnumMap[reader
                   .readByteOrNull(offset)] ??
               TimerStatus.idle)
           as P;
-    case 11:
+    case 12:
       return (reader.readString(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
@@ -918,6 +927,45 @@ extension FocusSessionCollectionQueryFilter
     return QueryBuilder.apply(this, (query) {
       return query.addFilterCondition(
         FilterCondition.equalTo(property: r'isFocusSession', value: value),
+      );
+    });
+  }
+
+  QueryBuilder<
+    FocusSessionCollection,
+    FocusSessionCollection,
+    QAfterFilterCondition
+  >
+  keepTaskOpenIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        const FilterCondition.isNull(property: r'keepTaskOpen'),
+      );
+    });
+  }
+
+  QueryBuilder<
+    FocusSessionCollection,
+    FocusSessionCollection,
+    QAfterFilterCondition
+  >
+  keepTaskOpenIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        const FilterCondition.isNotNull(property: r'keepTaskOpen'),
+      );
+    });
+  }
+
+  QueryBuilder<
+    FocusSessionCollection,
+    FocusSessionCollection,
+    QAfterFilterCondition
+  >
+  keepTaskOpenEqualTo(bool? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.equalTo(property: r'keepTaskOpen', value: value),
       );
     });
   }
@@ -1916,6 +1964,20 @@ extension FocusSessionCollectionQuerySortBy
   }
 
   QueryBuilder<FocusSessionCollection, FocusSessionCollection, QAfterSortBy>
+  sortByKeepTaskOpen() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'keepTaskOpen', Sort.asc);
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, FocusSessionCollection, QAfterSortBy>
+  sortByKeepTaskOpenDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'keepTaskOpen', Sort.desc);
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, FocusSessionCollection, QAfterSortBy>
   sortByPausedAt() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'pausedAt', Sort.asc);
@@ -2106,6 +2168,20 @@ extension FocusSessionCollectionQuerySortThenBy
   }
 
   QueryBuilder<FocusSessionCollection, FocusSessionCollection, QAfterSortBy>
+  thenByKeepTaskOpen() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'keepTaskOpen', Sort.asc);
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, FocusSessionCollection, QAfterSortBy>
+  thenByKeepTaskOpenDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'keepTaskOpen', Sort.desc);
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, FocusSessionCollection, QAfterSortBy>
   thenByPausedAt() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'pausedAt', Sort.asc);
@@ -2249,6 +2325,13 @@ extension FocusSessionCollectionQueryWhereDistinct
   }
 
   QueryBuilder<FocusSessionCollection, FocusSessionCollection, QDistinct>
+  distinctByKeepTaskOpen() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'keepTaskOpen');
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, FocusSessionCollection, QDistinct>
   distinctByPausedAt() {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'pausedAt');
@@ -2343,6 +2426,13 @@ extension FocusSessionCollectionQueryProperty
   isFocusSessionProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'isFocusSession');
+    });
+  }
+
+  QueryBuilder<FocusSessionCollection, bool?, QQueryOperations>
+  keepTaskOpenProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'keepTaskOpen');
     });
   }
 
