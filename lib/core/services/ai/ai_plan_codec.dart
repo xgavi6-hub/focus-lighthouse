@@ -23,14 +23,6 @@ class AiPlanCodec {
     ).firstMatch(input);
     if (explicitTotalOnly && total == null) return null;
     final source = total == null ? input : input.substring(total.end);
-    if (total == null &&
-        RegExp(
-          r'休息|每轮|每次|每组|每个|break|per block|\beach\b',
-          caseSensitive: false,
-        ).hasMatch(source)) {
-      return null;
-    }
-
     const n = r'(?:\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百]+)';
     const hours = r'(?:小时|hours?|hrs?|h(?![a-z]))';
     // A bare 分 can be a score (e.g. 目标90分); it is unambiguous after
@@ -46,11 +38,19 @@ class AiPlanCodec {
     ).allMatches(source).toList();
     if (matches.isEmpty || total == null && matches.length != 1) return null;
     final match = matches.first;
-    if (total != null &&
-        RegExp(
-          r'休息|每轮|每次|break|per block',
+    // A total marker can describe a count ("总共3轮"), not a duration.
+    // Once an explicit duration is given, later per-round details are fine.
+    final context = total == null ? source : source.substring(0, match.start);
+    if (RegExp(
+          r'休息|每[轮次组个段节天日周]|break|per (?:block|round|session)|\beach\b'
+          r'|[\d零〇一二两三四五六七八九十百]\s*(?:轮|组|段|次|rounds?\b|blocks?\b|sessions?\b)'
+          r'|\d\s*[×x*]\s*(?:\d|$)',
           caseSensitive: false,
-        ).hasMatch(source.substring(0, match.start))) {
+        ).hasMatch(context) ||
+        RegExp(
+          r'^\s*[×x*]\s*\d',
+          caseSensitive: false,
+        ).hasMatch(source.substring(match.end))) {
       return null;
     }
     final h = _number(match.namedGroup('h'));

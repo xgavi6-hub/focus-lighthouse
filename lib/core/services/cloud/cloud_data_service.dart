@@ -44,6 +44,23 @@ class CloudDataService {
 
   Future<void> upsertTask(Map<String, dynamic> task) => _write('tasks', task);
 
+  // Never fall back to a normal upsert for automatic occurrences. A server
+  // without the guard must leave them pending until migration.
+  Future<Map<String, dynamic>> createTaskSuccessor(
+    String uid,
+    String parent,
+    String id,
+    String due,
+  ) async {
+    _requireOwner(uid);
+    final result = await _client.rpc(
+      'create_task_successor',
+      params: {'p_owner': uid, 'p_parent': parent, 'p_id': id, 'p_due': due},
+    );
+    _requireOwner(uid);
+    return result as Map<String, dynamic>;
+  }
+
   /// Keyset pagination keeps later rows visible beyond the PostgREST row cap.
   Future<List<Map<String, dynamic>>> _rows(String table, String userId) async {
     const size = 500;

@@ -83,28 +83,67 @@ class _InterruptionPersistence {
   FocusInterruptionHistory latest;
   Future<void> _pending = Future.value();
 
-  Future<bool> save(FocusInterruptionHistory next) {
-    latest = next;
+  int _consentVersion = 0;
+  void Function(FocusInterruptionHistory)? onConsent;
+
+  // Grant only after durable confirmation. Revocation invalidates even a
+  // grant already waiting on a platform write, including across re-login.
+  Future<bool> grant() {
+    final version = ++_consentVersion;
     final result = _pending.then((_) async {
-      try {
-        final saved = await prefs.writeChecked(
-          FocusInterruptionHistory.storageKey,
-          next.encode(),
-        );
-        if (!saved) {
-          reportFailure(
-            'Save focus interruption history',
-            StateError('write failed'),
-          );
-        }
-        return saved;
-      } catch (e) {
-        reportFailure('Save focus interruption history', e);
-        return false;
-      }
+      if (version != _consentVersion || !latest.enabled) return false;
+      final proposed = FocusInterruptionHistory(
+        enabled: true,
+        shareTotalsWithAi: true,
+        records: latest.records,
+      );
+      final saved = await _write(proposed);
+      if (!saved || version != _consentVersion) return false;
+      latest = FocusInterruptionHistory(
+        enabled: true,
+        shareTotalsWithAi: true,
+        records: latest.records,
+      );
+      onConsent?.call(latest);
+      return true;
     });
     _pending = result.then((_) {});
     return result;
+  }
+
+  Future<bool> save(FocusInterruptionHistory next, {bool revoke = false}) {
+    if (revoke) _consentVersion++;
+    latest = next;
+    final result = _pending.then(
+      (_) => _write(
+        FocusInterruptionHistory(
+          enabled: next.enabled,
+          shareTotalsWithAi: next.enabled && latest.shareTotalsWithAi,
+          records: next.records,
+        ),
+      ),
+    );
+    _pending = result.then((_) {});
+    return result;
+  }
+
+  Future<bool> _write(FocusInterruptionHistory next) async {
+    try {
+      final saved = await prefs.writeChecked(
+        FocusInterruptionHistory.storageKey,
+        next.encode(),
+      );
+      if (!saved) {
+        reportFailure(
+          'Save focus interruption history',
+          StateError('write failed'),
+        );
+      }
+      return saved;
+    } catch (e) {
+      reportFailure('Save focus interruption history', e);
+      return false;
+    }
   }
 }
 
@@ -114,15 +153,29 @@ class FocusInterruptionNotifier
     : this._(_InterruptionPersistence(prefs), account);
 
   FocusInterruptionNotifier._(this._persistence, this._account)
-    : super(_persistence.latest);
+    : super(_persistence.latest) {
+    _persistence.onConsent = _publishConsent;
+  }
+
+  void _publishConsent(FocusInterruptionHistory confirmed) {
+    if (_canWrite) state = confirmed;
+  }
+
+  @override
+  void dispose() {
+    if (_persistence.onConsent == _publishConsent) {
+      _persistence.onConsent = null;
+    }
+    super.dispose();
+  }
 
   final _InterruptionPersistence _persistence;
   final AccountSession _account;
   bool get _canWrite => mounted && _account.active;
 
-  Future<bool> _save(FocusInterruptionHistory next) {
+  Future<bool> _save(FocusInterruptionHistory next, {bool revoke = false}) {
     if (!_canWrite) return Future.value(false);
-    final result = _persistence.save(next);
+    final result = _persistence.save(next, revoke: revoke);
     state = next;
     return result;
   }
@@ -135,17 +188,16 @@ class FocusInterruptionNotifier
         shareTotalsWithAi: value && state.shareTotalsWithAi,
         records: state.records,
       ),
+      revoke: !value,
     );
   }
 
   Future<bool> setShareTotalsWithAi(bool value) {
-    if (!_canWrite) return Future.value(false);
+    if (!_canWrite || !state.enabled) return Future.value(false);
+    if (value) return _persistence.grant();
     return _save(
-      FocusInterruptionHistory(
-        enabled: state.enabled,
-        shareTotalsWithAi: state.enabled && value,
-        records: state.records,
-      ),
+      FocusInterruptionHistory(enabled: true, records: state.records),
+      revoke: true,
     );
   }
 

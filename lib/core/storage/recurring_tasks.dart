@@ -2,6 +2,41 @@ import 'package:isar_community/isar.dart';
 import 'package:focus_lighthouse/core/domain/task_schedule.dart';
 import 'package:focus_lighthouse/core/storage/task_collection.dart';
 
+final _seedVersion = DateTime.utc(1970);
+
+extension RecurringSeed on TaskCollection {
+  bool get isPendingSeed =>
+      pendingSync &&
+      recurrenceParentId != null &&
+      deletedAt == null &&
+      !isCompleted &&
+      updatedAt?.isAtSameMomentAs(_seedVersion) == true;
+}
+
+String? successorDate(TaskCollection parent) =>
+    parent.deletedAt != null || !parent.isCompleted
+    ? null
+    : nextRepeatDate(
+        parent.dueDate,
+        parent.repeatIntervalDays ?? 0,
+        completedOn: parent.completedOn,
+      );
+
+/// Only discard a provisional, unedited child. Never send a deletion for it:
+/// another device may already have committed that ID independently.
+Future<bool> discardStaleSeed(Isar db, TaskCollection parent) async {
+  final id = recurringSuccessorId(parent.userId, parent.taskId);
+  final child = await db.taskCollections.getByTaskId(id);
+  if (child == null ||
+      child.userId != parent.userId ||
+      child.recurrenceParentId != parent.taskId ||
+      !child.isPendingSeed ||
+      child.dueDate == successorDate(parent)) {
+    return false;
+  }
+  return db.taskCollections.delete(child.id);
+}
+
 typedef RecurringTaskCreated = ({String id, String parentId});
 
 /// Materializes a successor only when the preceding occurrence is complete
@@ -26,11 +61,7 @@ Future<List<RecurringTaskCreated>> materializeRecurringTasks(
         .deletedAtIsNull()
         .findAll();
     for (final parent in complete) {
-      final next = nextRepeatDate(
-        parent.dueDate,
-        parent.repeatIntervalDays ?? 0,
-        completedOn: parent.completedOn,
-      );
+      final next = successorDate(parent);
       if (next == null || next.compareTo(todayKey) > 0) continue;
       final id = recurringSuccessorId(userId, parent.taskId);
       // A tombstoned successor still means this occurrence has already been
@@ -40,7 +71,6 @@ Future<List<RecurringTaskCreated>> materializeRecurringTasks(
       // The seed version represents creation, not an edit. Every device uses
       // the same version and an edited/completed/deleted copy wins over a
       // later offline generation.
-      final seedVersion = DateTime.utc(1970, 1, 1);
       await isar.taskCollections.put(
         TaskCollection(
           taskId: id,
@@ -52,7 +82,7 @@ Future<List<RecurringTaskCreated>> materializeRecurringTasks(
           repeatIntervalDays: parent.repeatIntervalDays,
           recurrenceParentId: parent.taskId,
           createdAt: scheduledDay,
-          updatedAt: seedVersion,
+          updatedAt: _seedVersion,
           pendingSync: true,
           userId: userId,
         ),

@@ -92,6 +92,7 @@ class TaskIsarDatasource implements TaskDatasource {
       }
       updated.markChanged();
       await _isar.taskCollections.put(updated);
+      await discardStaleSeed(_isar, updated);
     });
   }
 
@@ -112,6 +113,7 @@ class TaskIsarDatasource implements TaskDatasource {
       );
       row.markChanged();
       await _isar.taskCollections.put(row);
+      await discardStaleSeed(_isar, row);
     });
   }
 
@@ -123,6 +125,7 @@ class TaskIsarDatasource implements TaskDatasource {
       if (row == null || row.userId != _owner || row.deletedAt != null) return;
       row.markChanged(delete: true);
       await _isar.taskCollections.put(row);
+      await discardStaleSeed(_isar, row);
     });
   }
 

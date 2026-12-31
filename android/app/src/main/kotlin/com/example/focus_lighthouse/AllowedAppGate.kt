@@ -9,6 +9,9 @@ internal class AllowedAppGate(
 ) {
     enum class Signal { RESUMED, PAUSED, SCREEN_OFF }
 
+    // A quiet reader may produce no new events. Measure continuity of
+    // successful polls, not interaction with the selected app.
+    private var lastPoll: Long? = null
     private var confirmedEver = false
     private var resumeDeadline = launchElapsedMillis + 5_000L
     var foreground = false
@@ -49,6 +52,11 @@ internal class AllowedAppGate(
     }
 
     fun expire(elapsedMillis: Long) {
+        val previous = lastPoll
+        lastPoll = elapsedMillis
+        if (confirmedEver && previous != null && elapsedMillis - previous > 2_000L) {
+            revoke()
+        }
         if (!foreground && elapsedMillis > resumeDeadline) revoke()
     }
 

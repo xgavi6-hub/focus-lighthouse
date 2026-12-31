@@ -79,6 +79,22 @@ String delta(String text) => event({
 });
 
 void main() {
+  test('round counts and multiplication do not shrink total focus time', () {
+    for (final text in [
+      '专注 3 × 25 分钟',
+      '总共3轮25分钟',
+      '总共3 × 25分钟',
+      '总共25分钟 × 3',
+      '每段25分钟，安排四段',
+      '共4轮25分钟的专注',
+      '25 min x 3',
+      '3 rounds of 25 minutes',
+      '每天30分钟，分三天完成',
+    ]) {
+      expect(AiPlanCodec.parseTargetMinutes(text), isNull, reason: text);
+    }
+    expect(AiPlanCodec.parseTargetMinutes('总共75分钟，3轮每轮25分钟'), 75);
+  });
   test(
     'no forced default and same output contract in user and system prompts',
     () async {

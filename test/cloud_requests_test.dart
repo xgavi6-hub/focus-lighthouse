@@ -28,6 +28,13 @@ class _Client extends Fake implements SupabaseClient {
         httpClient: httpClient,
       );
   @override
+  PostgrestFilterBuilder<T> rpc<T>(
+    String fn, {
+    Map<String, dynamic>? params,
+    dynamic get = false,
+  }) => delegate.rpc<T>(fn, params: params, get: get);
+
+  @override
   SupabaseQueryBuilder from(String table) => delegate.from(table);
 }
 
@@ -39,6 +46,42 @@ http.Response _json(http.Request request, Object value) => http.Response(
 );
 
 void main() {
+  test(
+    'seed creation sends only identifiers and calendar date under original owner',
+    () async {
+      var calls = 0;
+      final client = _Client(
+        MockClient((request) async {
+          calls++;
+          expect(request.url.path, endsWith('/rpc/create_task_successor'));
+          expect(jsonDecode(request.body), {
+            'p_owner': 'A',
+            'p_parent': 'P',
+            'p_id': 'C',
+            'p_due': '2027-01-02',
+          });
+          return _json(request, {
+            'child': {'id': 'C', 'user_id': 'A'},
+          });
+        }),
+      );
+      addTearDown(client.delegate.dispose);
+      final cloud = CloudDataService(client: client);
+      final result = await cloud.createTaskSuccessor(
+        'A',
+        'P',
+        'C',
+        '2027-01-02',
+      );
+      expect(result['child']['id'], 'C');
+      await expectLater(
+        cloud.createTaskSuccessor('B', 'P', 'C', '2027-01-02'),
+        throwsA(isA<AccountChanged>()),
+      );
+      expect(calls, 1);
+    },
+  );
+
   test(
     'fetches a second page by ID and keeps the owner filter on every page',
     () async {

@@ -41,7 +41,7 @@ class FocusInterruptionCard extends ConsumerWidget {
       if (!await operation && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(tr('未能保存本机记录', 'Could not save local history')),
+            content: Text(tr('保存失败，重启后可能恢复原设置，请重试。', 'Save failed. Previous settings may return after restart. Please retry.')),
           ),
         );
       }

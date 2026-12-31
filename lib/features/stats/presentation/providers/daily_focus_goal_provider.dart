@@ -29,10 +29,17 @@ class DailyFocusGoalNotifier extends StateNotifier<int?> {
     // Serialize writes; failing one save must not prevent future saves.
     final write = _writes.then((_) async {
       if (!mounted || !_account.active) return;
-      if (minutes == null) {
-        await _preferences.remove(storageKey);
-      } else {
-        await _preferences.write(storageKey, minutes.toString());
+      try {
+        final saved = minutes == null
+            ? await _preferences.removeChecked(storageKey)
+            : await _preferences.writeChecked(storageKey, minutes.toString());
+        if (!saved) throw StateError('Daily goal was not saved');
+      } catch (_) {
+        // SharedPreferences optimistically updates its cache even on failure.
+        try {
+          await _preferences.reload();
+        } catch (_) {}
+        rethrow;
       }
       if (mounted && _account.active) state = minutes;
     });

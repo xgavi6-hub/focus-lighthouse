@@ -964,7 +964,7 @@ class FortressOverlayService : Service() {
                         )
                         if (gate.revoked) break
                     }
-                    gate.expire(elapsed)
+                    gate.expire(SystemClock.elapsedRealtime())
                     if (gate.revoked) {
                         returnToLock()
                         if (!confirmed) message(loc("无法确认应用已打开，已保持锁屏。",

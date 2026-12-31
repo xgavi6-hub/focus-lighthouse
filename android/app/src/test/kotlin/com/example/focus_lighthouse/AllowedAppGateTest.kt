@@ -9,6 +9,16 @@ class AllowedAppGateTest {
     private val other = "com.example.game"
     private fun gate() = AllowedAppGate(selected, 100_000, 10_000)
 
+    @Test fun interruptedMonitoringRevokesButReadingIsAllowed() {
+        val g = gate()
+        g.observe(AllowedAppGate.Signal.RESUMED, selected, 100_100, 10_250)
+        for (poll in 10_250L..70_000L step 250L) g.expire(poll)
+        assertTrue(g.foreground)
+        g.expire(72_001)
+        assertTrue(g.revoked)
+        assertFalse(g.foreground)
+    }
+
     @Test fun staleAndUnselectedEventsCannotOpenLock() {
         val g = gate()
         g.observe(AllowedAppGate.Signal.RESUMED, selected, 99_999, 10_100)

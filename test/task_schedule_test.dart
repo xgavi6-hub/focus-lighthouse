@@ -29,6 +29,39 @@ class _Db extends Fake implements IsarService {
 class _Cloud extends Fake implements CloudDataService {
   final tasks = <String, CloudRow>{};
   bool migrated = true;
+  bool guardInstalled = true;
+  int seedCalls = 0;
+
+  @override
+  Future<CloudRow> createTaskSuccessor(
+    String uid,
+    String parent,
+    String id,
+    String due,
+  ) async {
+    seedCalls++;
+    if (!guardInstalled) {
+      throw const PostgrestException(message: 'RPC missing', code: 'PGRST202');
+    }
+    final row = tasks[parent]!;
+    final existing = tasks[id];
+    if (existing != null) return {'child': existing};
+    if (row['deleted_at'] != null ||
+        row['is_completed'] != true ||
+        row['repeat_interval_days'] == 0) {
+      return {'parent': row};
+    }
+    tasks[id] = {
+      ...row,
+      'id': id,
+      'due_date': due,
+      'is_completed': false,
+      'completed_on': null,
+      'recurrence_parent_id': parent,
+      'updated_at': '1970-01-01T00:00:00Z',
+    };
+    return {'child': tasks[id]};
+  }
 
   @override
   Future<void> upsertTask(CloudRow row) async {
@@ -315,6 +348,69 @@ void main() {
         expect(synced.repeatIntervalDays, 1);
       },
     );
+
+    test(
+      'incoming parent deletion discards only an untouched offline seed',
+      () async {
+        final source = TaskIsarDatasource(_Db(db), 'A');
+        final server = _Cloud();
+        final sync = CloudSyncService(_Db(db), server);
+        await createCompletedParent(source);
+        await sync.pushPending('A');
+        final id = (await materializeRecurringTasks(
+          db,
+          userId: 'A',
+          today: DateTime(2027, 1, 2),
+        )).single.id;
+        server.tasks['P']!['deleted_at'] = '2027-01-02T00:00:00Z';
+        await sync.pullAll('A');
+        expect(server.seedCalls, 0);
+        expect(server.tasks.containsKey(id), isFalse);
+        expect(await db.taskCollections.getByTaskId(id), isNull);
+      },
+    );
+
+    test(
+      'missing RPC stays pending and a remote cancellation wins before push',
+      () async {
+        final source = TaskIsarDatasource(_Db(db), 'A');
+        final server = _Cloud()..guardInstalled = false;
+        final sync = CloudSyncService(_Db(db), server);
+        await createCompletedParent(source);
+        final id = (await materializeRecurringTasks(
+          db,
+          userId: 'A',
+          today: DateTime(2027, 1, 2),
+        )).single.id;
+        await sync.pushPending('A');
+        expect(server.seedCalls, 1);
+        expect(
+          (await db.taskCollections.getByTaskId(id))!.isPendingSeed,
+          isTrue,
+        );
+        expect(server.tasks.containsKey(id), isFalse);
+        server.guardInstalled = true;
+        server.tasks['P']!['deleted_at'] = '2027-01-02T00:00:00Z';
+        await sync.pushPending('A');
+        expect(server.seedCalls, 2);
+        expect(await db.taskCollections.getByTaskId(id), isNull);
+      },
+    );
+
+    test('edited child survives local parent cancellation', () async {
+      final source = TaskIsarDatasource(_Db(db), 'A');
+      await createCompletedParent(source);
+      final id = (await materializeRecurringTasks(
+        db,
+        userId: 'A',
+        today: DateTime(2027, 1, 2),
+      )).single.id;
+      await source.updateTask(
+        task: (await source.getTaskById(id: id)).copyWith(title: 'Edited'),
+      );
+      await source.deleteTask(id: 'P');
+      expect((await source.getTaskById(id: id)).title, 'Edited');
+    });
 
     test(
       'newer legacy row preserves a pending schedule; explicit null clears it',

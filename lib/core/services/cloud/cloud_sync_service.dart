@@ -11,6 +11,7 @@ import 'package:focus_lighthouse/core/storage/account_preferences.dart';
 import 'package:focus_lighthouse/core/storage/focus_session_collection.dart';
 import 'package:focus_lighthouse/core/storage/isar_service.dart';
 import 'package:focus_lighthouse/core/storage/task_collection.dart';
+import 'package:focus_lighthouse/core/storage/recurring_tasks.dart';
 
 typedef CloudRow = Map<String, dynamic>;
 
@@ -154,6 +155,9 @@ class CloudSyncService {
         final different = old == null || !_sameTask(old, incoming);
         if (different || old.pendingSync) {
           await db.taskCollections.put(incoming);
+          if (old != null && (old.repeatIntervalDays ?? 0) > 0) {
+            if (await discardStaleSeed(db, incoming)) changed = true;
+          }
           changed = changed || different;
         }
       }
@@ -256,9 +260,17 @@ class CloudSyncService {
           .filter()
           .pendingSyncEqualTo(true)
           .findAll();
+      // Publish local parent mutations before attempting their children.
+      tasks.sort(
+        (a, b) => (a.isPendingSeed ? 1 : 0).compareTo(b.isPendingSeed ? 1 : 0),
+      );
       for (final task in tasks) {
         if (_disposed) return;
         try {
+          if (task.isPendingSeed) {
+            await _publishSeed(uid, task);
+            continue;
+          }
           await _uploadTask(task);
           if (_disposed) return;
           await db.writeTxn(() async {
@@ -319,6 +331,39 @@ class CloudSyncService {
         }
       }
     } while (!_disposed && _queued.contains(uid));
+  }
+
+  Future<void> _publishSeed(String uid, TaskCollection task) async {
+    final db = _store.isar;
+    final parentId = task.recurrenceParentId!;
+    final parent = await db.taskCollections.getByTaskId(parentId);
+    if (parent == null ||
+        parent.userId != uid ||
+        parent.pendingSync ||
+        successorDate(parent) != task.dueDate ||
+        task.dueDate == null) {
+      return;
+    }
+    final current = await db.taskCollections.get(task.id);
+    if (_disposed ||
+        current == null ||
+        !current.isPendingSeed ||
+        current.taskId != task.taskId ||
+        current.userId != uid ||
+        current.dueDate != task.dueDate) {
+      return;
+    }
+    final result = await _cloud
+        .createTaskSuccessor(uid, parentId, task.taskId, task.dueDate!)
+        .timeout(const Duration(seconds: 10));
+    if (_disposed) return;
+    final child = result['child'];
+    final source = result['parent'];
+    if (child is CloudRow && child['id'] == task.taskId) {
+      await mergeTasks(uid, [child]);
+    } else if (source is CloudRow && source['id'] == parentId) {
+      await mergeTasks(uid, [source]);
+    }
   }
 
   Future<void> _uploadTask(TaskCollection task) async {
